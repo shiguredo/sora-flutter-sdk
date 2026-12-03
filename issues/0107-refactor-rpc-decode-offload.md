@@ -3,7 +3,7 @@
 - Created: 2026-08-27
 - Completed: {YYYY-MM-DD}
 - Branch: feature/refactor-rpc-decode-offload
-- Polished: 2026-09-07
+- Polished: 2026-12-03
 
 ## 目的
 
@@ -11,7 +11,7 @@
 
 ## 現状
 
-`lib/src/sora_data_channel_controller.dart` の `DataChannelController._handleRpcDataChannelMessage` (void 同期メソッド) は `jsonDecode(text)` を同期呼びしている。他のラベル handler（`_handleNotifyDataChannelText`, `_handlePushDataChannelText`, `_handleStatsDataChannelMessage`, `_handleSignalingDataChannelMessage`）は `decodeJsonMap` / `decodeJson` (32KiB 超を isolate offload する `SoraConnection` 側コールバック) を通す。
+`lib/src/sora_data_channel_controller.dart` の `DataChannelController._handleRpcDataChannelMessage` (void 同期メソッド) は `jsonDecode(text)` を同期呼びしている。他のラベル handler（`_handleNotifyDataChannelText`, `_handlePushDataChannelText`, `_handleStatsDataChannelMessage`, `_handleSignalingDataChannelMessage`）は `decodeJsonMap` / `decodeJson` (32KiB 以上を isolate offload する `SoraConnection` 側コールバック) を通す。
 
 RPC のペイロードは通常小さいと想定されるが、レスポンス側の JSON が大きくなる可能性を考えると、他 handler と挙動が違うことは以下の理由で望ましくない:
 
@@ -29,5 +29,5 @@ RPC のペイロードは通常小さいと想定されるが、レスポンス�
 ## 完了条件
 
 - [ ] `_handleRpcDataChannelMessage` の decode が `decodeJsonMap` 経由に統一され、`handleMessage` 側で `await` されている。
-- [ ] 32KiB 超の RPC 応答メッセージで応答処理が成功するテストが追加されている (`test/sora_data_channel_controller_test.dart`)。
+- [ ] 32KiB 以上の RPC 応答メッセージで応答処理が成功するテストが追加されている (`test/sora_data_channel_controller_test.dart`)。テストは `DataChannelController.rpc()` で応答待ちの Future を作り、本番と同じく 32KiB 以上を `Isolate.run` で offload する `decodeJsonMap` を注入する。注入したコールバックが応答 text で呼ばれたこと (decode が `decodeJsonMap` 経由になったこと) と、`rpc()` の Future が期待 result で完了することを assert する。コールバック呼び出しの assert がないと変更前の同期 `jsonDecode` でもテストが通ってしまい、回帰を検出できない。`rpc()` は実 `WebrtcClient` を要求するため、既存 group と同じく `skip: ffiTestEnvironment.skipReason` を付ける。
 - [ ] `flutter analyze` と関連テストが成功する。

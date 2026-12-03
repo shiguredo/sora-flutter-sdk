@@ -1,7 +1,7 @@
 # `ScreenCaptureOptions.frameRate` の silent clamp を `RangeError` に変更する
 
 - Created: 2026-08-27
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-03
 - Branch: feature/fix-screen-capture-frame-rate-range
 - Polished: 2026-08-27
 
@@ -33,3 +33,17 @@
 - [ ] 0069 の完了条件・設計方針が本 issue の変更（fail-fast）と整合するよう更新されている。
 - [ ] CHANGELOG に CHANGE として記載されている。
 - [ ] `flutter analyze` と関連テストが成功する。
+
+## 解決方法
+
+本 issue の前提が崩壊しているため closed にする。実装は行わない。
+
+- 0069 は 2026-08-28 に closed になり、その「解決方法」で `ScreenCaptureOptions` / `MediaDevices.createScreenVideoTrack()` / `SoraErrorCode.screenCaptureError` を公開 API から削除したと記録されている。初回公開リリースの公開判定で「画面キャプチャ機能は外部へ公開せず、内部検証実装として維持する」方針へ変更されたためである。
+- 現行の `develop` には `lib/src/sora_screen_capture.dart` が存在せず、`ScreenCaptureOptions` を参照する箇所も `lib/` と `test/` に存在しない（`grep -rn ScreenCaptureOptions lib test` で 0 件）。
+- `lib/src/sora_media_devices.dart` の `MediaDevices` が持つ映像トラック生成 API は `createCameraVideoTrack()` と `createExternalVideoTrack()` だけで、`createScreenVideoTrack()` は存在しない。
+- 本 issue の完了条件が参照する `test/sora_screen_capture_test.dart` も存在しない。
+- 現在の `lib/src/sora_media_stream.dart` の `VideoCaptureSettings.frameRate` は `int?` を保持するだけで clamp しない。silent clamp は `ios/sora_sdk/Sources/sora_sdk/SoraScreenCapturer.swift` の `init` にある `self.targetFPS = min(max(1, frameRate), 120)` と、`ios/sora_sdk/Sources/sora_sdk/SoraFlutterMessageHandler.swift` の `screen` 分岐にある `frameRate: fps > 0 ? Int(fps) : 15` に残っている。
+- ただし `issues/0055-add-macos-window-capture.md` の「現状」にも「`screen` トラックを生成する Dart 側の入口は存在しない」とあるとおり、現行の公開 API から画面キャプチャの `frameRate` を指定する経路がない。したがって「利用者が指定した値と実際の値が食い違う」という本 issue の動機は現行実装では発生せず、Dart 側の公開境界に `RangeError` を追加する対象も存在しない。
+- 0069 の完了条件「入力値が 1 から 120 へ丸められる」は native 側の clamp を指しており、現行実装と一致する。0069 は既に closed のため、本 issue が予定していた 0069 の記述更新も不要である。
+- 公開 API の変更がないため、`CHANGELOG.md` への `[CHANGE]` 追記も不要である。
+- 将来、画面キャプチャの公開 API を再導入して `frameRate` を公開するときは、その時点で fail-fast の要否を改めて issue にすればよい。

@@ -3,7 +3,7 @@
 - Created: 2026-09-10
 - Completed: {YYYY-MM-DD}
 - Branch: feature/change-audio-streaming-language-code-empty
-- Polished: 2026-09-10
+- Polished: 2026-12-04
 
 ## 目的
 
@@ -23,7 +23,11 @@
 - 確定した挙動を `audioStreamingLanguageCode` の DartDoc に反映する（`null` は未指定としてキーを送らない、`''` は指定ありとしてそのまま送る）。`_buildConnectMessage` の実装は変更しない。
 - 空文字列以外（空白のみの文字列等）の扱いは変更しない（値を trim しない）。空白のみの正規化は devtools 側の UI 層で行う。
 - `SoraConnectionConfig.toMap()` は従来どおり `audioStreamingLanguageCode` をそのまま含む。
-- テストは `test/sora_connect_message_test.dart`（`_buildConnectMessage` が純関数化された場合は純関数側）へ追加し、`''` が設定されることと `null` でキーが含まれないことを検証する。
+- テストは次のケースを検証する。`null` と `audio: false`（`'ja-JP'`）の既存テストは維持する。
+  - `audioStreamingLanguageCode: ''` のとき connect メッセージに `audio_streaming_language_code: ''` が含まれること。
+  - `audioStreamingLanguageCode: null` のときキーが含まれないこと。
+  - `audio: false` かつ `audioStreamingLanguageCode: ''` のときキーが含まれないこと。
+- テストの追加先は `issues/0162-refactor-connect-message-pure-function.md` のマージ状況で分岐する。0162 がマージ済みで `_buildConnectMessage` が純関数化されている場合は `test/sora_connect_message_test.dart` の純関数テストへ、未マージの場合は `test/sora_connection_test.dart` の FFI 依存 group へ追加する。FFI 依存 group に追加する場合は `SORA_FFI_TEST_LIBRARY_PATH` を設定して実行する。
 - ソースコード本体・コメント・テスト名に issue 番号を持ち込まない。
 
 ## 完了条件
@@ -31,11 +35,11 @@
 - [ ] 空文字列を「指定あり」と同義に扱い、そのまま送ることが DartDoc に記載されている。
 - [ ] `audioStreamingLanguageCode: ''` のとき connect メッセージに `audio_streaming_language_code: ''` が含まれることを検証するテストが追加されている。
 - [ ] `audioStreamingLanguageCode: null` のときキーが含まれないことを検証するテストがある。
-- [ ] `audio` が `false` のとき、空文字列でもキーが含まれないことを検証するテストがある。
+- [ ] `audio` が `false` かつ `audioStreamingLanguageCode: ''` のとき、キーが含まれないことを検証するテストがある。
 - [ ] モックやスタブを使用していない。
-- [ ] `flutter analyze` と関連するテストが成功する。
+- [ ] `flutter analyze` と関連するテストが成功する。FFI 依存 group にテストを追加した場合は `SORA_FFI_TEST_LIBRARY_PATH` を設定して実行する。
 
 ## 関連
 
-- `issues/0162-refactor-connect-message-pure-function.md`（`_buildConnectMessage` を純関数化する。先にマージされた場合は純関数側と `test/sora_connect_message_test.dart` へ反映する）
+- `issues/0162-refactor-connect-message-pure-function.md`（`_buildConnectMessage` を純関数化する。先にマージされた場合は純関数側と `test/sora_connect_message_test.dart` へ反映する。本 issue が先にマージされた場合、0162 の移行対象には本 issue で追加する空文字列ケース（`''` の設定、`audio: false` かつ `''` のキー除外）も含める）
 - `issues/0163-add-devtools-audio-streaming-language-code.md`（UI 層で `''` を null に正規化するため、本 issue の決定に影響されない）

@@ -3,7 +3,7 @@
 - Created: 2026-09-10
 - Completed: {YYYY-MM-DD}
 - Branch: feature/refactor-connect-message-pure-function
-- Polished: 2026-09-10
+- Polished: 2026-12-04
 
 ## 目的
 
@@ -12,7 +12,7 @@ connect メッセージの構築ロジックを FFI 非依存でテストでき�
 ## 現状
 
 - connect メッセージの構築は `lib/src/sora_connection_signaling.dart` の `_SoraConnectionSignaling._buildConnectMessage` が担う。`SoraConnection` の private extension メソッドであり、テストから直接呼べない。
-- `lib/src/sora_connection.dart` の `SoraConnection.buildConnectMessageForTest` が `@visibleForTesting` で `_buildConnectMessage` を公開しているが、`SoraConnection` の生成には FFI の共有 factory が必要である。
+- `lib/src/sora_connection.dart` の `SoraConnection.buildConnectMessageForTest` が `@visibleForTesting` で `_buildConnectMessage` を公開しているが、`SoraConnection` の生成には FFI の共有ライブラリのロードが必要である。
 - そのため connect メッセージを検証するテストは `test/sora_connection_test.dart` の FFI 依存 group に置かれ、`SORA_FFI_TEST_LIBRARY_PATH` 未指定の `flutter test` では skip される。実行されるのは `.github/workflows/ci.yml` の Linux FFI job のみである。
 - 一方、connect メッセージの `audio` / `video` 値の構築は `lib/src/sora_connect_message.dart` の `buildOptionalAudioConnectValue` / `buildOptionalVideoConnectValue` として純関数に切り出され、`test/sora_connect_message_test.dart` で FFI 非依存にテストされている。
 
@@ -43,4 +43,4 @@ connect メッセージの構築ロジックを FFI 非依存でテストでき�
 ## 関連
 
 - `issues/0127-refactor-inline-single-call-helpers.md`（`_optionalAudioConnectValue` / `_optionalVideoConnectValue` の削除対象。先にマージされた側で整理する）
-- `issues/0164-change-audio-streaming-language-code-empty.md`（`_buildConnectMessage` の `audio_streaming_language_code` 分岐を編集するため、先にマージされた場合は純関数側で扱う）
+- `issues/0164-change-audio-streaming-language-code-empty.md`（`audio_streaming_language_code` 分岐の挙動を確定してテストを追加するため、先にマージされた場合は純関数側で扱う）

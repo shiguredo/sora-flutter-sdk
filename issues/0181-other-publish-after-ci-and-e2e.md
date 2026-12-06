@@ -3,7 +3,7 @@
 - Created: 2026-11-10
 - Completed: {YYYY-MM-DD}
 - Branch: feature/change-publish-after-ci-and-e2e
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-06
 
 ## 目的
 

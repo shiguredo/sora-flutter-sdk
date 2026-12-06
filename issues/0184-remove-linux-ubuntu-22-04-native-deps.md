@@ -3,7 +3,7 @@
 - Created: 2026-12-04
 - Completed: {YYYY-MM-DD}
 - Branch: feature/remove-linux-ubuntu-22-04-native-deps
-- Polished: {YYYY-MM-DD}
+- Polished: 2026-12-06
 
 ## 目的
 

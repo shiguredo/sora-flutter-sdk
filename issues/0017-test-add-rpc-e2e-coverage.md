@@ -4,7 +4,7 @@
 - Created: 2026-06-03
 - Model: GPT-5 Codex
 - Branch: feature/add-rpc-e2e-coverage
-- Polished: 2026-11-11
+- Polished: 2026-12-12
 - Refreshed: 2026-11-11
 
 ## 目的
@@ -51,21 +51,25 @@ RPC 機能は認証成功時に `rpc_methods` を払い出す必要がある。j
   - `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` / `TEST_RPC_SUCCESS_EXPECTED_JSON`: 正常応答用。既定メソッドは `2025.2.0/PutSignalingNotifyMetadata`
   - `TEST_RPC_ERROR_PARAMS_JSON`: error response 用の params。未指定時は success params に不正なキーを足したものを使う
   - `TEST_RPC_ERROR_EXPECTED_CODE` / `TEST_RPC_ERROR_EXPECTED_MESSAGE` / `TEST_RPC_ERROR_EXPECTED_DATA_JSON`: error response の期待値 (任意)。message の完全一致は指定時のみ行い、未指定時は非空だけを確認する
-- RPC 実行権限 (`rpc_methods` 払い出し) は **JWT 発行** により解決する。テストコード内で HS256 JWT を生成し、private claims の `rpc_methods` にテスト対象メソッドを含め、対象メソッドが要求する claims (`RequestSimulcastRid` なら `simulcast` / `simulcast_rpc_rids`) も含めて接続する (iOS SDK / Android SDK の RPC E2E と同一方式)
+- RPC 実行権限 (`rpc_methods` 払い出し) は **JWT 発行** により解決する。テストコード内で HS256 JWT を生成し、private claims の `rpc_methods` にテスト対象メソッドを含め、対象メソッドが要求する claims (`RequestSimulcastRid` なら `simulcast` / `simulcast_rpc_rids`) も含めて接続する (iOS SDK / Android SDK の RPC E2E と同一方式)。JWT の header / payload / signature は base64url でエンコードし、compact serialization に合わせて padding (`=`) を付けない
 - RPC JWT を使う test の接続は `SoraConnectionConfig(dataChannelSignaling: true, ignoreDisconnectWebSocket: true)` を指定し、接続後に `SoraSwitchedEvent` と `rpc` ラベルの `SoraDataChannelOpenEvent` を待ってから `rpc()` を呼ぶ。`sendRpcMessage` は `_rpcDc.dc` が null の間は送信しないため、open 待ちをしないと timeout と notification の test が送信なしで成功する偽陽性になる
 - 正常応答は `PutSignalingNotifyMetadata` を単一接続で呼ぶ。`RequestSimulcastRid` を使う場合のみ 2 接続構成とする
 - `TEST_RPC_SUCCESS_EXPECTED_JSON` は、既定の `PutSignalingNotifyMetadata` では完全一致で比較する。`RequestSimulcastRid` のように `channel_id` / `receiver_connection_id` など実行時に決まる値が result に含まれる場合は、期待 JSON に含まれるキーだけを比較する
 - 正常応答、timeout、切断時キャンセル、notification、error response を別 test case として分ける
-- timeout は `SoraRpcOptions(timeout: 1)` (ミリ秒) を success method に指定して `TimeoutException` を確認する。Sora には「応答しないメソッド」が存在しないため、timeout test 用の専用メソッドは設けない。待機側のタイムアウトは 10 秒など RPC timeout より十分大きくする
+- 追加する test ファイルは `e2e_test_app/integration_test/rpc_e2e_test.dart` とし、`e2e_test_app/README.md` のローカル実行例に実行コマンドを追記する
+- timeout は `SoraRpcOptions(timeout: 0)` (ミリ秒) を success method に指定して `TimeoutException` を確認する。0 ミリ秒にすると、応答が返る前に必ずタイマーが発火するため、ローカルテストサーバーの応答速度に依存せず決定的に検証できる。Sora には「応答しないメソッド」が存在しないため、timeout test 用の専用メソッドは設けない。RPC の Future を待つ箇所は、timeout test を含めて 10 秒の待機タイムアウトで打ち切る。timeout test では RPC 側の `TimeoutException` を期待値とし、待機タイムアウトの `TimeoutException` と区別する
 - 切断時キャンセルは、`dataChannelSignaling: false` で接続し、offer に `rpc` ラベルまたは `rpc_methods` がないことを確認してから `rpc()` を発行して pending を作り、`disconnect()` で `SoraRpcError(code: -1, message: 'Disconnected')` になることを確認する。metadata は `metadata: {'access_token': TEST_SECRET_KEY}` を使い、RPC 用 JWT は使わない。`sendRpcMessage` は送信しないためサーバー応答とのレースがなく、決定的に検証できる。送信済みリクエストの終端はこの test の対象外とし、RPC の timeout は設定しない。`expectLater` は `disconnect()` より先に設定する
 - 送信済み RPC と `disconnect()` の競合 test を追加する。`rpc` DataChannel の open 後に `SoraRpcOptions(timeout: 5)` 付きで `rpc()` を発行し、即 `disconnect()` して、Future が 10 秒以内に終端することを確認する。終端理由は問わない (iOS の `testRPCRaceWithDisconnectTerminatesAll` と同じ方針)
 - notification は success method と success params に `SoraRpcOptions(notification: true)` を指定し、戻り値が `null` で即完了することを確認する。専用メソッドは設けない
-- error response は success method に `TEST_RPC_ERROR_PARAMS_JSON` (不正な params) を渡し、`SoraRpcError` の `code` が 0 以外、`message` が非空であることを確認する。`TEST_RPC_ERROR_EXPECTED_*` が設定されている場合はその値と比較する。サーバーが不正 params を拒否せず成功応答を返した場合は、理由を残してスキップする (iOS と同じ)
+- error response は success method に `TEST_RPC_ERROR_PARAMS_JSON` (不正な params) を渡し、`SoraRpcError` の `code` が 0 と -1 以外、`message` が非空かつ `Disconnected` / `Unknown RPC error` でないことを確認する。`-1` は SDK が client 側の decode 失敗や切断時に使う fallback であり、サーバーが返した JSON-RPC error と区別するため除外する。`TEST_RPC_ERROR_EXPECTED_*` が設定されている場合はその値と比較する。サーバーが不正 params を拒否せず成功応答を返した場合は、理由を残してスキップする (iOS と同じ)。timeout / disconnect / decode 失敗などの client 側エラーはスキップせずテスト失敗として扱う
 - スキップ判定は test ごとに分ける
   - 共通: `TEST_SECRET_KEY` / `TEST_SIGNALING_URLS` / `TEST_CHANNEL_ID_PREFIX` が未設定の場合は接続前にスキップする
-  - RPC JWT を使う test (正常応答 / timeout / notification / error): `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` / `TEST_RPC_SUCCESS_EXPECTED_JSON` も必須とし、欠けている場合はスキップする。接続後、offer の `data_channels` に `rpc` ラベルがない場合、または `rpc_methods` にテスト対象メソッドが含まれない場合は `markTestSkipped` でスキップする
+  - 正常応答: 共通変数に加えて `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` / `TEST_RPC_SUCCESS_EXPECTED_JSON` を必須とする
+  - timeout / notification: 共通変数に加えて `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` を必須とする。`TEST_RPC_SUCCESS_EXPECTED_JSON` は使わないため要求しない
+  - error: 共通変数に加えて `TEST_RPC_SUCCESS_METHOD` と、`TEST_RPC_ERROR_PARAMS_JSON` または fallback 元の `TEST_RPC_SUCCESS_PARAMS_JSON` を必須とする。`TEST_RPC_SUCCESS_EXPECTED_JSON` は使わないため要求しない
+  - RPC JWT を使う test は、接続後、offer の `data_channels` に `rpc` ラベルがない場合、または `rpc_methods` にテスト対象メソッドが含まれない場合は `markTestSkipped` でスキップする
   - disconnect test: 共通変数のみ必須とし、`TEST_RPC_SUCCESS_*` は要求しない。接続後、offer に `rpc` ラベルまたは `rpc_methods` がある場合は、pending とサーバー応答のレースを避けられないため `markTestSkipped` でスキップする
-- RPC E2E は CI では実行せず、`TEST_RPC_*` を設定したローカル検証に限定する。`e2e-test.yml` の matrix には登録しない。`0181` で E2E Test が pub.dev 公開の前提になっても、RPC 用 secrets を matrix に追加しない
+- RPC E2E は CI では実行せず、`TEST_RPC_*` を設定したローカル検証に限定する。`e2e-test.yml` の matrix には登録しない。`0181` で E2E Test が pub.dev 公開の前提になっても、RPC 用 secrets を matrix に追加しない。`shiguredo-test` は E2E を GitHub Actions でのみ実行する方針だが、本 test はテストサーバー固有の `TEST_RPC_*` を必要とし、CI の matrix に RPC 用 secrets を追加しないため、既存のローカル専用 E2E (`macos_camera_runtime_stress_e2e_test.dart` / `windows_audio_device_test.dart`) と同じ例外としてローカル検証に限定する
 
 ## 完了条件
 
@@ -75,10 +79,11 @@ RPC 機能は認証成功時に `rpc_methods` を払い出す必要がある。j
 - 待機中 RPC が `disconnect()` で `SoraRpcError(code: -1, message: 'Disconnected')` として失敗完了する E2E がある。`dataChannelSignaling: false` で rpc DataChannel を払い出さず、サーバー応答とのレースを避ける
 - 送信済み RPC を `disconnect()` と競合させても Future が 10 秒以内に終端する E2E がある。終端理由は問わない
 - notification が `null` を返して即完了する smoke test がある
-- 不正な params に対して `SoraRpcError` が返り、`code` が 0 以外、`message` が非空であることを確認する E2E がある。サーバーがエラーを返さない場合は理由を残してスキップする
+- 不正な params に対して `SoraRpcError` が返り、`code` が 0 と -1 以外、`message` が非空かつ `Disconnected` / `Unknown RPC error` でないことを確認する E2E がある。サーバーがエラーを返さない場合は理由を残してスキップする。timeout / disconnect / decode 失敗などの client 側エラーはテスト失敗として扱う
 - 切断時の `SoraRpcError(code: -1, message: 'Disconnected')` が `SoraConnection.rpc` の dartdoc に記載されている
-- 前提条件 (`TEST_SECRET_KEY` / `TEST_SIGNALING_URLS` / `TEST_CHANNEL_ID_PREFIX`、RPC JWT を使う test では `TEST_RPC_SUCCESS_*`、JWT private claims による `rpc_methods` 払い出し、offer の `rpc` ラベルと `rpc_methods`) を満たさない環境では test ごとにスキップされること。disconnect test は `rpc` ラベルまたは `rpc_methods` がない場合のみ実行する
+- 前提条件 (`TEST_SECRET_KEY` / `TEST_SIGNALING_URLS` / `TEST_CHANNEL_ID_PREFIX`、test ごとに必要な `TEST_RPC_*`、JWT private claims による `rpc_methods` 払い出し、offer の `rpc` ラベルと `rpc_methods`) を満たさない環境では test ごとにスキップされること。disconnect test は `rpc` ラベルまたは `rpc_methods` がない場合のみ実行する
 - 環境変数の定義は `e2e_test_app/README.md` に集約されていること
+- RPC E2E の実行コマンドが `e2e_test_app/README.md` のローカル実行例に追記されていること
 
 ## pending 理由
 
@@ -95,16 +100,16 @@ pending としていた理由のうち「実装方法が未確定」が解決し
 
 ## 解決方法
 
-1. 検証環境の RPC 用メソッド名、params、期待レスポンス、error params を環境変数として定義する
-2. `crypto` を `e2e_test_app` の dev_dependencies へ直接依存として明示し、HS256 JWT を生成するヘルパーを追加する。JWT 専用ライブラリは追加せず、`crypto` の HMAC-SHA256 と `dart:convert` の base64Url で header / payload / signature を組み立てる。署名鍵は `TEST_SECRET_KEY` を使い、payload は `channel_id` と `rpc_methods`、および対象メソッドが要求する claims。生成した JWT は `metadata: {'access_token': <JWT>}` に設定する。既存の `metadataFromSecretKey()` は使わない
-3. 共通変数 (`TEST_SECRET_KEY` / `TEST_SIGNALING_URLS` / `TEST_CHANNEL_ID_PREFIX`) を検査する `loadRpcE2eEnvironment()` を新設し、欠けている場合は `testWidgets(..., skip: ...)` でスキップする。RPC JWT を使う test では、さらに `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` / `TEST_RPC_SUCCESS_EXPECTED_JSON` を検査する。既存の `loadE2eEnvironment()` の挙動は変えない
+1. 検証環境の RPC 用メソッド名、params、期待レスポンス、error params を環境変数として定義する。追加する test は `e2e_test_app/integration_test/rpc_e2e_test.dart` とする
+2. `crypto` を `e2e_test_app` の dev_dependencies へ直接依存として明示し、HS256 JWT を生成するヘルパーを追加する。JWT 専用ライブラリは追加せず、`crypto` の HMAC-SHA256 と `dart:convert` の base64Url で header / payload / signature を組み立てる。base64url は compact serialization に合わせて padding (`=`) を付けない。署名鍵は `TEST_SECRET_KEY` を使い、payload は `channel_id` と `rpc_methods`、および対象メソッドが要求する claims。生成した JWT は `metadata: {'access_token': <JWT>}` に設定する。既存の `metadataFromSecretKey()` は使わない
+3. 共通変数 (`TEST_SECRET_KEY` / `TEST_SIGNALING_URLS` / `TEST_CHANNEL_ID_PREFIX`) を検査する `loadRpcE2eEnvironment()` を新設し、欠けている場合は `testWidgets(..., skip: ...)` でスキップする。RPC JWT を使う test では、正常応答は `TEST_RPC_SUCCESS_METHOD` / `TEST_RPC_SUCCESS_PARAMS_JSON` / `TEST_RPC_SUCCESS_EXPECTED_JSON`、timeout / notification は method / params、error は method と (`TEST_RPC_ERROR_PARAMS_JSON` または fallback 元の success params) を検査する。既存の `loadE2eEnvironment()` の挙動は変えない
 4. `ObservedConnection` に `SoraSignalingMessageEvent` を蓄積する field を追加し、`connection.events` の購読を `connect()` より前に開始する。RPC JWT を使う test では、offer の `data_channels` に `rpc` ラベルがあること、`rpc_methods` にテスト対象メソッドがあることを確認し、満たさない場合は `markTestSkipped` でスキップする。disconnect test では逆に、offer に `rpc` ラベルまたは `rpc_methods` がある場合に `markTestSkipped` でスキップする
 5. RPC JWT を使う test の接続は `SoraConnectionConfig(dataChannelSignaling: true, ignoreDisconnectWebSocket: true)` とし、接続後に `SoraSwitchedEvent` と `rpc` ラベルの `SoraDataChannelOpenEvent` を待つ
-6. 正常系 test で `rpc()` の結果を `TEST_RPC_SUCCESS_EXPECTED_JSON` と比較する。動的な値を含む result では期待キーの部分一致にする
-7. timeout 用 test で success method を `SoraRpcOptions(timeout: 1)` (ミリ秒) 付きで呼び、`TimeoutException` を確認する。待機側は 10 秒で打ち切る
+6. 正常系 test で `rpc()` の結果を `TEST_RPC_SUCCESS_EXPECTED_JSON` と比較する。動的な値を含む result では期待キーの部分一致にする。待機は 10 秒で打ち切る
+7. timeout 用 test で success method を `SoraRpcOptions(timeout: 0)` (ミリ秒) 付きで呼び、`TimeoutException` を確認する。0 ミリ秒は応答が返る前にタイマーが発火するため、ローカルテストサーバーの応答速度に依存しない。待機側は 10 秒で打ち切る
 8. disconnect cancel 用 test は `dataChannelSignaling: false` で接続し、offer に `rpc` ラベルまたは `rpc_methods` がないことを確認してから `rpc()` を発行して pending を作る。metadata は `metadata: {'access_token': TEST_SECRET_KEY}` を使い、RPC 用 JWT は使わない。`expectLater` を先に設定してから `disconnect()` し、`SoraRpcError(code: -1, message: 'Disconnected')` を確認する。10 秒で打ち切る。この test では step 5 の open 待ちと RPC timeout を行わない
 9. 送信済み RPC と `disconnect()` の競合 test を追加する。`rpc` DataChannel の open 後に `SoraRpcOptions(timeout: 5)` 付きで `rpc()` を発行し、即 `disconnect()` して、`expectLater` で 10 秒以内に終端することを確認する。終端理由は問わない
 10. notification 用 test で success method と success params に `SoraRpcOptions(notification: true)` を指定し、戻り値が `null` で即完了することを確認する
-11. error response 用 test で success method に `TEST_RPC_ERROR_PARAMS_JSON` を渡し、`SoraRpcError` の `code` が 0 以外、`message` が非空であることを確認する。`TEST_RPC_ERROR_EXPECTED_*` が設定されている場合はその値と比較する。サーバーがエラーを返さない場合は `markTestSkipped` で理由を残す
+11. error response 用 test で success method に `TEST_RPC_ERROR_PARAMS_JSON` を渡し、`SoraRpcError` の `code` が 0 と -1 以外、`message` が非空かつ `Disconnected` / `Unknown RPC error` でないことを確認する。`TEST_RPC_ERROR_EXPECTED_*` が設定されている場合はその値と比較する。サーバーがエラーを返さない場合は `markTestSkipped` で理由を残す。timeout / disconnect / decode 失敗などの client 側エラーはテスト失敗として扱う。待機は 10 秒で打ち切る
 12. `SoraConnection.rpc` の dartdoc に切断時の `SoraRpcError(code: -1, message: 'Disconnected')` を追記する
-13. `e2e_test_app/README.md` に RPC 用環境変数と検証前提を追記する（環境変数の定義は同ファイルに集約し、ルート `README.md` へは追記しない）
+13. `e2e_test_app/README.md` に RPC 用環境変数と検証前提、`flutter test integration_test/rpc_e2e_test.dart -d macos` の実行コマンドを追記する（環境変数の定義は同ファイルに集約し、ルート `README.md` へは追記しない）

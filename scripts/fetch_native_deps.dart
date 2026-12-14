@@ -408,6 +408,8 @@ void patchLibwebrtcCCommonHeader() {
   }
 
   var text = commonHeader.readAsStringSync();
+  // Windows 向けアーカイブのヘッダは CRLF の場合があるため、判定前に LF へ揃える。
+  text = text.replaceAll('\r\n', '\n');
   if (text.contains('#ifndef WEBRTC_EXPORT')) {
     return;
   }

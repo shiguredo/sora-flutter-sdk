@@ -45,7 +45,13 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
   - `webrtc_Thread_Start` の戻り値が `void` から `int` に変わっている。`lib/src/ffi/bindings.dart` の `threadStart` を `Int32 Function` に変更し、`_ensureSharedFactory()` で 0 が返った場合は起動失敗として扱う。
   - `const` 修飾の追加 (`webrtc_*_Release` など) は Dart FFI の `Pointer<T>` では区別しないため、バインディングの型変更は不要である。
   - 上記以外に削除・変更された C API があれば、`0.160.0-canary.0` の `bindings.rs` と `include/webrtc_c` を正として追従する。
-- Windows は libwebrtc_c `0.156.2` 以降 clang-cl と libc++ でビルドされている。MSVC でビルドする既存の Windows プラグインがリンクできることを確認する。リンクできない場合は本 issue の完了条件を満たさないため、原因を記録して実装を止める。
+- Windows は libwebrtc_c `0.156.2` 以降 clang-cl と libc++ でビルドされており、MSVC でビルドする既存の Windows プラグインとは STL が衝突する。`libwebrtc-c.lib` を静的リンクせず、Windows 専用の `webrtc.dll` に分離する。
+  - `webrtc.dll` は clang-cl + libc++ でビルドし、`libwebrtc-c.lib`、`webrtc.lib`、libc++ / unwind / Windows システムライブラリをリンクする。
+  - `webrtc.dll` は Dart FFI が利用する C API シンボルをエクスポートする。
+  - `sora_sdk_plugin.dll` は `webrtc.dll` の import lib にリンクし、C API 経由で呼び出す。
+  - import lib は既存の `webrtc.lib` (webrtc-build の libwebrtc) と名前が衝突するため、`webrtc_dll.lib` などの別名にする。
+  - `webrtc.dll` は Flutter アプリのバンドルに含める。
+  - Dart 側は Windows のみ `webrtc.dll` から C API シンボルを解決する。プラグインから再エクスポートする方式でもよいが、シンボル数が多いため Windows 専用の読み込み分岐を優先する。
 - `README.md` の libwebrtc バッジを `160.8195` と `branch-heads/8195` に更新する。
 - `CHANGELOG.md` に `## develop` が無ければ作成し、`[UPDATE]` で libwebrtc の更新を追記する。worker thread の削除は 0177 の `### misc` エントリで扱う。0177 で未追記の場合は本 issue で追記し、重複させない。
 - `issues/0177-remove-worker-thread.md` の `set_worker_thread` の参照削除は 0177 で行う。本 issue は 0177 の完了後に実施し、参照が残っていないことを確認する。残っている場合は本 issue で参照削除を行う。
@@ -64,6 +70,9 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - macOS で M160 の libwebrtc_c と Apple ブリッジから検証用 dylib を作成し、`SORA_FFI_TEST_LIBRARY_PATH` を指定して `flutter test` を実行した。FFI 依存テストを含む全 255 件が成功した。
 - Windows 向け `libwebrtc-c.lib` には、Android / Apple 専用シンボルを除く Dart FFI の全シンボルが含まれることを確認した。Linux 向け `libwebrtc_c_api.ldflags` の C API シンボルも新しいアーカイブに存在することを確認した。
 - Linux / Windows のビルドと macOS の E2E は CI または実機で確認する。
+- Windows の CI で、`libwebrtc-c.lib` を MSVC の Windows プラグインへ静的リンクすると、libc++ と MSVC STL の `std::terminate` / `std::bad_variant_access` が重複し、`ntdll` / `synchronization` / `userenv` / `unwind` 系のシンボルが未解決になることを確認した (2026-12-14)。`libwebrtc-c.lib` には `buildtools/third_party/libc++` のオブジェクトが含まれる。このため Windows は `webrtc.dll` に分離する方針へ変更した。
+- Linux / macOS は M160 のビルドが通り、E2E の media 系テストで `remote_track_added` の `trackId` が UUID 単体で届く事象が残っている。Sora サーバー側の track ID 形式か、SDK の `{connection_id}-audio` / `-video` 前提のどちらかを切り分ける。
+- 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
 
 ## 完了条件
 
@@ -79,9 +88,13 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - [x] `lib/src/ffi/bindings.dart` が参照する C API シンボルが新しい libwebrtc_c にすべて存在し、シグネチャ変更に追従している。
 - [x] `webrtc_PeerConnectionFactoryInterface_CreateAudioSource` に既定の `AudioOptions` を渡し、`webrtc_Thread_Start` の戻り値を確認している。
 - [x] `flutter analyze` と `flutter test` が成功している。
-- [ ] Android / Linux / Windows のビルドが成功している (CI で確認)。
-- [ ] iOS / macOS の Swift Package Manager による XCFramework 取得とビルドが成功している (CI で確認)。
-- [ ] macOS の E2E で Sora に接続できることを確認している。
+- [x] Android / Linux のビルドが成功している (CI で確認)。
+- [ ] Windows のビルドが成功している (`webrtc.dll` 対応後)。
+- [x] iOS / macOS の Swift Package Manager による XCFramework 取得とビルドが成功している (CI で確認)。
+- [ ] Windows の `webrtc.dll` が clang-cl + libc++ でビルドされ、`sora_sdk_plugin.dll` から C API 経由でリンクできる。
+- [ ] Windows の Dart FFI が `webrtc.dll` の C API シンボルを解決できる。
+- [ ] Windows の E2E が成功している。
+- [ ] Linux / macOS の E2E が成功している (`remote_track_added` の `trackId` 対応後)。
 - [x] `README.md` の libwebrtc バッジが `160.8195` と `branch-heads/8195` になっている。
 - [x] `CHANGELOG.md` の `## develop` に `[UPDATE]` が追記されている。worker thread の削除の `### misc` エントリが 0177 で追記済みであることを確認し、未追記なら本 issue で追記して重複させていない。
 - [x] 更新対象の設定・生成物に `m150.7871`、`150.7871`、`0.150.3` が残っていない。

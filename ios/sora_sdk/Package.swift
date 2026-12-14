@@ -5,10 +5,21 @@ import PackageDescription
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let exportedSymbolsPath = "\(packageRoot)/exported_symbols.exp"
+// Dart FFI が実行時に dlsym で解決する libwebrtc_c の C API シンボル一覧。
+// libwebrtc_c 0.160.0 の XCFramework は同一アーカイブ内に同名オブジェクトが
+// 重複して収録されているため、-all_load を使うと重複シンボルでリンクできない。
+// 代わりにこれらを -u で明示的にリンク対象へ残す。
+let ffiSymbolsPath = "\(packageRoot)/ffi_symbols.txt"
+let ffiSymbolsText = try! String(contentsOfFile: ffiSymbolsPath, encoding: .utf8)
+let ffiSymbolLinkerFlags =
+  ffiSymbolsText
+  .split(whereSeparator: { $0.isNewline })
+  .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+  .map { "-Wl,-u,_\($0)" }
 let libwebrtcCXCFrameworkURL =
-  "https://github.com/shiguredo/webrtc-rs/releases/download/0.150.3/libwebrtc_c.xcframework.zip"
+  "https://github.com/shiguredo/webrtc-rs/releases/download/0.160.0/libwebrtc_c.xcframework.zip"
 let libwebrtcCXCFrameworkChecksum =
-  "0b830c49d9bdfe7a16a24624765bed70c7d773347b9f466f4836555f4c275c23"
+  "e9813793399d1a2bba2d245c04f5ab70c25b9c25b8bf824a073eafa9f41986be"
 
 let package = Package(
   name: "sora_sdk",
@@ -77,16 +88,13 @@ let package = Package(
         .linkedFramework("ReplayKit"),
         .linkedFramework("Security"),
         .linkedFramework("VideoToolbox"),
-        // -all_load: SPM の binaryTarget では特定アーカイブへの -force_load が
-        // 指定できないため全静的ライブラリを強制ロードする。
-        // sora_sdk の依存は webrtc_c と FlutterFramework のみであり、
-        // 不要なアーカイブが追加で force-load されることはない。
-        .unsafeFlags([
-          "-ObjC",
-          "-all_load",
-          "-Xlinker", "-exported_symbols_list",
-          "-Xlinker", exportedSymbolsPath,
-        ]),
+        .unsafeFlags(
+          [
+            "-ObjC"
+          ] + ffiSymbolLinkerFlags + [
+            "-Xlinker", "-exported_symbols_list",
+            "-Xlinker", exportedSymbolsPath,
+          ]),
       ]
     ),
   ]

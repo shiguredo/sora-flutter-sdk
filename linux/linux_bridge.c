@@ -495,6 +495,13 @@ static void bridge_noop_destroy(void* user_data) {
   (void)user_data;
 }
 
+// OnSignalingChange は Dart 側で利用しないが、M160 の C API は
+// コールバックが非 null であることを前提に呼び出すため no-op を登録する。
+static void bridge_noop_signaling_change(int new_state, void* user_data) {
+  (void)new_state;
+  (void)user_data;
+}
+
 // --- PeerConnectionObserver コールバック実装 ---
 
 static void bridge_on_connection_change(
@@ -978,6 +985,7 @@ sora_observer_bridge_create(void* on_connection_change,
 
   struct webrtc_PeerConnectionObserver_cbs obs_cbs;
   memset(&obs_cbs, 0, sizeof(obs_cbs));
+  obs_cbs.OnSignalingChange = bridge_noop_signaling_change;
   obs_cbs.OnStandardizedIceConnectionChange = bridge_on_ice_connection_change;
   obs_cbs.OnConnectionChange = bridge_on_connection_change;
   obs_cbs.OnIceGatheringChange = bridge_on_ice_gathering_change;

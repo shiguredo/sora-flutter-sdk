@@ -194,9 +194,15 @@ abstract final class MediaDevices {
     final trackId = 'audio${DateTime.now().microsecondsSinceEpoch}';
     final trackUtf8 = trackId.toNativeUtf8();
     final trackIdNative = trackUtf8.cast<Char>();
+    // M160 の CreateAudioSource は AudioOptions を必須で要求する。
+    // 既定値のオプションを生成して渡し、解放漏れを防ぐため finally で削除する。
+    final audioOptions = lib.audioOptionsNew();
 
     try {
-      lib.pcFactoryCreateAudioSource(factory, audioSourceRefPtr);
+      if (audioOptions == nullptr) {
+        throw StateError('Failed to create AudioOptions.');
+      }
+      lib.pcFactoryCreateAudioSource(factory, audioOptions, audioSourceRefPtr);
       final audioSourceRef = audioSourceRefPtr.value;
       if (audioSourceRef == nullptr) {
         throw StateError('Failed to create audio source.');
@@ -222,6 +228,9 @@ abstract final class MediaDevices {
       final audioSourceRef = audioSourceRefPtr.value;
       if (audioSourceRef != nullptr) {
         lib.audioSourceRelease(lib.audioSourceRefcountedGet(audioSourceRef));
+      }
+      if (audioOptions != nullptr) {
+        lib.audioOptionsDelete(audioOptions);
       }
       calloc.free(audioSourceRefPtr);
       calloc.free(audioTrackRefPtr);

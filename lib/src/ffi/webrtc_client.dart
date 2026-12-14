@@ -57,6 +57,9 @@ class _StatsRequest {
   /// Dart callback を native function pointer として保持する。
   NativeCallable<Function>? nativeCallable;
 
+  /// native 側の callback オブジェクト破棄時に呼ばれる Dart callback。
+  NativeCallable<Void Function(Pointer<Void>)>? onDestroyCallable;
+
   /// `getStats()` の応答待ちを打ち切る timer。
   Timer? timer;
 
@@ -469,7 +472,8 @@ class WebrtcClient {
   ///
   /// network / signaling thread、ADM、encoder/decoder factory、
   /// audio processing をまとめて依存オブジェクトへ積み、最後に modular
-  /// factory を構築する。worker thread には network thread を使う。
+  /// factory を構築する。M160 では worker thread を指定する C API が削除され、
+  /// network thread が worker thread を兼ねる。
   ///
   /// ADM 初期化が失敗するなど途中で例外が発生した場合は、作成済みの
   /// thread / deps / ADM / simulcast factory を解放して static field を
@@ -489,8 +493,21 @@ class WebrtcClient {
     try {
       _sharedNetworkThread = sharedLib.threadCreateWithSocketServer();
       _sharedSignalingThread = sharedLib.threadCreate();
-      sharedLib.threadStart(sharedLib.threadUniqueGet(_sharedNetworkThread!));
-      sharedLib.threadStart(sharedLib.threadUniqueGet(_sharedSignalingThread!));
+      // M160 の webrtc_Thread_Start は成功時に 1、失敗時に 0 を返す。
+      // 起動できなかった thread をそのまま factory へ渡すと後段の処理が
+      // 未定義動作になるため、ここで失敗として扱う。
+      final networkThreadStartRc = sharedLib.threadStart(
+        sharedLib.threadUniqueGet(_sharedNetworkThread!),
+      );
+      if (networkThreadStartRc == 0) {
+        throw StateError('Failed to start network thread.');
+      }
+      final signalingThreadStartRc = sharedLib.threadStart(
+        sharedLib.threadUniqueGet(_sharedSignalingThread!),
+      );
+      if (signalingThreadStartRc == 0) {
+        throw StateError('Failed to start signaling thread.');
+      }
 
       final deps = sharedLib.pcFactoryDependenciesNew();
       depsToRelease = deps;
@@ -498,12 +515,9 @@ class WebrtcClient {
         deps,
         sharedLib.threadUniqueGet(_sharedNetworkThread!),
       );
-      // worker thread には network thread を使う。未設定にすると libwebrtc
-      // 内部で専用の worker thread が生成されるため、明示的に渡す。
-      sharedLib.pcFactoryDependenciesSetWorkerThread(
-        deps,
-        sharedLib.threadUniqueGet(_sharedNetworkThread!),
-      );
+      // M160 では PeerConnectionFactoryDependencies に worker thread を
+      // 設定する C API が削除され、network thread が worker thread を兼ねる。
+      // そのためここで worker thread を明示的に渡す処理は行わない。
       sharedLib.pcFactoryDependenciesSetSignalingThread(
         deps,
         sharedLib.threadUniqueGet(_sharedSignalingThread!),
@@ -1463,6 +1477,15 @@ class WebrtcClient {
     }
   }
 
+  // M160 では stats callback オブジェクトの破棄時に OnDestroy が必ず呼ばれる。
+  // OnStatsDelivered の到着後に呼ばれる場合と、報告前に破棄される場合の
+  // 両方があるため、ここで未解放の native リソースを解放する。
+  void _handleStatsOnDestroy(_StatsRequest request) {
+    _releaseStatsRequestNativeResources(request);
+    request.onDestroyCallable?.close();
+    request.onDestroyCallable = null;
+  }
+
   // `RTCStatsReport` の参照だけを解放する。
   void _releaseStatsReport(Pointer<WebrtcRTCStatsReportRefcounted> reportRef) {
     if (reportRef == nullptr) {
@@ -1556,6 +1579,13 @@ class WebrtcClient {
     );
     _pendingStatsRequest = request;
 
+    final onDestroy = NativeCallable<Void Function(Pointer<Void>)>.listener((
+      Pointer<Void> _,
+    ) {
+      _handleStatsOnDestroy(request);
+    });
+    request.onDestroyCallable = onDestroy;
+
     final onStatsDelivered =
         NativeCallable<
           Void Function(Pointer<WebrtcRTCStatsReportRefcounted>, Pointer<Void>)
@@ -1575,6 +1605,7 @@ class WebrtcClient {
     });
 
     cbsPtr.ref.onStatsDelivered = onStatsDelivered.nativeFunction;
+    cbsPtr.ref.onDestroy = onDestroy.nativeFunction;
     _lib.pcGetStats(_lib.pcRefcountedGet(_pcRef!), cbsPtr, nullptr);
     return completer.future;
   }

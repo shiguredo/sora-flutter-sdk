@@ -1,7 +1,7 @@
 # Sora Flutter SDK
 
 [![pub.dev](https://img.shields.io/pub/v/sora_sdk.svg)](https://pub.dev/packages/sora_sdk)
-[![libwebrtc](https://img.shields.io/badge/libwebrtc-150.7871-blue.svg)](https://chromium.googlesource.com/external/webrtc/+/branch-heads/7871)
+[![libwebrtc](https://img.shields.io/badge/libwebrtc-160.8195-blue.svg)](https://chromium.googlesource.com/external/webrtc/+/branch-heads/8195)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![GitHub Actions](https://github.com/shiguredo/sora-flutter-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/shiguredo/sora-flutter-sdk/actions/workflows/ci.yml)
 [![Discord](https://img.shields.io/badge/Discord-%235865F2.svg?logo=discord&logoColor=white)](https://discord.gg/shiguredo)

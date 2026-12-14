@@ -226,6 +226,10 @@ final class WebrtcAudioSourceInterfaceRefcounted extends Opaque {}
 // `AudioSourceInterface` の raw 実体。
 final class WebrtcAudioSourceInterface extends Opaque {}
 
+// local audio source 生成時に渡す音声処理オプションの実体。
+// C API 側は nullptr を受け付けないため、必ず生成して渡す。
+final class WebrtcAudioOptions extends Opaque {}
+
 // `AudioTrackInterface` の refcounted ハンドル。
 final class WebrtcAudioTrackInterfaceRefcounted extends Opaque {}
 
@@ -499,17 +503,23 @@ typedef SimulcastEncoderAdapterCastToVideoEncoderDartFn =
 // 接続状態・ICE・track・DataChannel のイベント入口になる。
 //
 // フィールド順序:
-// 1. OnStandardizedIceConnectionChange(int32 new_state, void* user_data)
-// 2. OnConnectionChange(int32 new_state, void* user_data)
-// 3. OnIceCandidate(const IceCandidate*, void* user_data)
-// 4. OnIceCandidateError(address, address_len, port, url, url_len,
+// 1. OnSignalingChange(int32 new_state, void* user_data)
+// 2. OnStandardizedIceConnectionChange(int32 new_state, void* user_data)
+// 3. OnConnectionChange(int32 new_state, void* user_data)
+// 4. OnIceCandidate(const IceCandidate*, void* user_data)
+// 5. OnIceCandidateError(address, address_len, port, url, url_len,
 //    error_code, error_text, error_text_len, void* user_data)
-// 5. OnTrack(RtpTransceiverInterface_refcounted*, void* user_data)
-// 6. OnRemoveTrack(RtpReceiverInterface_refcounted*, void* user_data)
-// 7. OnDataChannel(DataChannelInterface_refcounted*, void* user_data)
-// 8. OnDestroy(void* user_data)
-// 9. OnIceGatheringChange(int32 new_state, void* user_data)
+// 6. OnTrack(RtpTransceiverInterface_refcounted*, void* user_data)
+// 7. OnRemoveTrack(RtpReceiverInterface_refcounted*, void* user_data)
+// 8. OnDataChannel(DataChannelInterface_refcounted*, void* user_data)
+// 9. OnDestroy(void* user_data)
+// 10. OnIceGatheringChange(int32 new_state, void* user_data)
 final class PeerConnectionObserverCbs extends Struct {
+  external Pointer<
+    NativeFunction<Void Function(Int32 newState, Pointer<Void> userData)>
+  >
+  onSignalingChange;
+
   external Pointer<
     NativeFunction<Void Function(Int32 newState, Pointer<Void> userData)>
   >
@@ -687,6 +697,10 @@ final class RTCStatsCollectorCallbackCbs extends Struct {
     >
   >
   onStatsDelivered;
+
+  // M160 で追加された callback で、callback オブジェクトの破棄時に必ず呼ばれる。
+  external Pointer<NativeFunction<Void Function(Pointer<Void> userData)>>
+  onDestroy;
 }
 
 // callback ベース custom `VideoEncoderFactory` の vtable。
@@ -789,8 +803,8 @@ class LibWebrtcC {
 
   late final threadStart = _lib
       .lookupFunction<
-        Void Function(Pointer<WebrtcThread>),
-        void Function(Pointer<WebrtcThread>)
+        Int32 Function(Pointer<WebrtcThread>),
+        int Function(Pointer<WebrtcThread>)
       >('webrtc_Thread_Start');
 
   late final threadStop = _lib
@@ -1348,18 +1362,6 @@ class LibWebrtcC {
           Pointer<WebrtcThread>,
         )
       >('webrtc_PeerConnectionFactoryDependencies_set_network_thread');
-
-  late final pcFactoryDependenciesSetWorkerThread = _lib
-      .lookupFunction<
-        Void Function(
-          Pointer<WebrtcPeerConnectionFactoryDependencies>,
-          Pointer<WebrtcThread>,
-        ),
-        void Function(
-          Pointer<WebrtcPeerConnectionFactoryDependencies>,
-          Pointer<WebrtcThread>,
-        )
-      >('webrtc_PeerConnectionFactoryDependencies_set_worker_thread');
 
   late final pcFactoryDependenciesSetSignalingThread = _lib
       .lookupFunction<
@@ -2707,6 +2709,22 @@ class LibWebrtcC {
         )
       >('webrtc_RtpEncodingParameters_vector_push_back');
 
+  // --- AudioOptions ---
+  // local audio source 生成時に渡す音声処理オプションを扱う API。
+  // M160 の C API は CreateAudioSource に options を必須で要求する。
+
+  late final audioOptionsNew = _lib
+      .lookupFunction<
+        Pointer<WebrtcAudioOptions> Function(),
+        Pointer<WebrtcAudioOptions> Function()
+      >('webrtc_AudioOptions_new');
+
+  late final audioOptionsDelete = _lib
+      .lookupFunction<
+        Void Function(Pointer<WebrtcAudioOptions>),
+        void Function(Pointer<WebrtcAudioOptions>)
+      >('webrtc_AudioOptions_delete');
+
   // --- AudioSource ---
   // local audio track 作成前の source を factory から得る API。
 
@@ -2714,10 +2732,12 @@ class LibWebrtcC {
       .lookupFunction<
         Void Function(
           Pointer<WebrtcPeerConnectionFactoryInterface>,
+          Pointer<WebrtcAudioOptions>,
           Pointer<Pointer<WebrtcAudioSourceInterfaceRefcounted>>,
         ),
         void Function(
           Pointer<WebrtcPeerConnectionFactoryInterface>,
+          Pointer<WebrtcAudioOptions>,
           Pointer<Pointer<WebrtcAudioSourceInterfaceRefcounted>>,
         )
       >('webrtc_PeerConnectionFactoryInterface_CreateAudioSource');

@@ -312,7 +312,10 @@ class WebrtcClient {
   static LibWebrtcC get sharedLib {
     if (_sharedLib == null) {
       _sharedDynLib = loadLibWebrtcC();
-      _sharedLib = LibWebrtcC(_sharedDynLib!);
+      _sharedLib = LibWebrtcC(
+        _sharedDynLib!,
+        bridgeLib: Platform.isWindows ? loadSoraSdkBridge() : null,
+      );
       _sharedConsts = WebrtcConstants(_sharedDynLib!);
     }
     return _sharedLib!;

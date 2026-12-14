@@ -426,6 +426,15 @@ typedef void (*dart_on_datachannel_fn)(void* dc_ref,
                                        void* user_data);
 typedef void (*dart_on_debug_fn)(char* message, void* user_data);
 
+// M160 の remote track remove では receiver の stream id が空になり、
+// Sora 形式の track ID を組み立てられないことがある。add 時の元の
+// track ID (UUID) と Sora 形式の track ID の対応を保持して remove 時に使う。
+typedef struct TrackIdCacheEntry {
+  char* source_id;
+  char* sora_id;
+  struct TrackIdCacheEntry* next;
+} TrackIdCacheEntry;
+
 typedef struct SoraObserverBridge {
   dart_on_state_fn on_connection_change;
   dart_on_state_fn on_ice_connection_change;
@@ -445,6 +454,8 @@ typedef struct SoraObserverBridge {
   pthread_cond_t inflight_cond;
   int disposed;
   int inflight_count;
+
+  TrackIdCacheEntry* track_id_cache;
 } SoraObserverBridge;
 
 // bridge のコールバックインフライトを開始する。
@@ -514,6 +525,85 @@ static char* bridge_track_id_from_receiver(
     result = strdup_safe(fallback);
   }
   return result;
+}
+
+// add 時の元の track ID と Sora 形式の track ID の対応を保存する。
+static void bridge_cache_track_id(SoraObserverBridge* bridge,
+                                  const char* source_id,
+                                  const char* sora_id) {
+  if (bridge == NULL || source_id == NULL || sora_id == NULL) {
+    return;
+  }
+  if (source_id[0] == '\0' || sora_id[0] == '\0') {
+    return;
+  }
+
+  pthread_mutex_lock(&bridge->lock);
+  TrackIdCacheEntry* entry = bridge->track_id_cache;
+  while (entry != NULL) {
+    if (strcmp(entry->source_id, source_id) == 0) {
+      free(entry->sora_id);
+      entry->sora_id = strdup_safe(sora_id);
+      pthread_mutex_unlock(&bridge->lock);
+      return;
+    }
+    entry = entry->next;
+  }
+
+  entry = (TrackIdCacheEntry*)malloc(sizeof(TrackIdCacheEntry));
+  if (entry != NULL) {
+    entry->source_id = strdup_safe(source_id);
+    entry->sora_id = strdup_safe(sora_id);
+    entry->next = bridge->track_id_cache;
+    bridge->track_id_cache = entry;
+  }
+  pthread_mutex_unlock(&bridge->lock);
+}
+
+// remove 時の元の track ID に対応する Sora 形式の track ID を取り出す。
+// 見つかった場合は所有権を呼び出し側へ移す。
+static char* bridge_take_cached_track_id(SoraObserverBridge* bridge,
+                                         const char* source_id) {
+  if (bridge == NULL || source_id == NULL) {
+    return NULL;
+  }
+
+  char* result = NULL;
+  pthread_mutex_lock(&bridge->lock);
+  TrackIdCacheEntry** link = &bridge->track_id_cache;
+  while (*link != NULL) {
+    TrackIdCacheEntry* entry = *link;
+    if (strcmp(entry->source_id, source_id) == 0) {
+      *link = entry->next;
+      result = entry->sora_id;
+      free(entry->source_id);
+      free(entry);
+      break;
+    }
+    link = &entry->next;
+  }
+  pthread_mutex_unlock(&bridge->lock);
+  return result;
+}
+
+// bridge 破棄時に track ID の対応を解放する。
+static void bridge_free_track_id_cache(SoraObserverBridge* bridge) {
+  if (bridge == NULL) {
+    return;
+  }
+
+  pthread_mutex_lock(&bridge->lock);
+  TrackIdCacheEntry* entry = bridge->track_id_cache;
+  bridge->track_id_cache = NULL;
+  pthread_mutex_unlock(&bridge->lock);
+
+  while (entry != NULL) {
+    TrackIdCacheEntry* next = entry->next;
+    free(entry->source_id);
+    free(entry->sora_id);
+    free(entry);
+    entry = next;
+  }
 }
 
 // デバッグメッセージを Dart に送信する
@@ -677,6 +767,7 @@ static void bridge_on_track(
   char* track_id_copy = bridge_track_id_from_receiver(
       webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
       track_id_cstr);
+  bridge_cache_track_id(bridge, track_id_cstr, track_id_copy);
 
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {
     // 映像トラックの処理
@@ -773,6 +864,11 @@ static void bridge_on_remove_track(
   char* track_id_copy = bridge_track_id_from_receiver(
       webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
       track_id_cstr);
+  char* cached_track_id = bridge_take_cached_track_id(bridge, track_id_cstr);
+  if (cached_track_id != NULL) {
+    free(track_id_copy);
+    track_id_copy = cached_track_id;
+  }
 
   void* track_ptr = NULL;
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {
@@ -1104,6 +1200,7 @@ __attribute__((visibility("default"))) void sora_observer_bridge_destroy(
   }
   pthread_mutex_unlock(&bridge->lock);
 
+  bridge_free_track_id_cache(bridge);
   pthread_mutex_destroy(&bridge->lock);
   pthread_cond_destroy(&bridge->inflight_cond);
   free(bridge);

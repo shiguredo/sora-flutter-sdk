@@ -82,6 +82,10 @@ target_compile_options(${PLUGIN_NAME} PRIVATE "/wd4115")
 target_compile_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Release>:/Zi>")
 target_link_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Release>:/DEBUG:FULL>")
 target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
+# webrtc.dll から C API を import するため、ヘッダの WEBRTC_EXPORT を
+# __declspec(dllimport) に上書きする。共通ヘッダ側は #ifndef ガード付き。
+target_compile_definitions(${PLUGIN_NAME} PRIVATE
+  "WEBRTC_EXPORT=__declspec(dllimport)")
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(${PLUGIN_NAME} PRIVATE

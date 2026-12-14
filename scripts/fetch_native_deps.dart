@@ -1,4 +1,5 @@
 #!/usr/bin/env dart
+
 // Android / Linux / Windows 向けのネイティブ依存関係（libwebrtc-c / webrtc）をダウンロード・展開・インストールするスクリプト。
 // 引数でプラットフォーム名（android_arm64 / linux_ubuntu_22_04_x86_64 等）を受け取る。
 //
@@ -386,7 +387,50 @@ Future<void> installLibwebrtcC(String platform, Directory extractedDir) async {
 
   if (includePath != null) {
     copyPathIfExists(includePath, childDir(installDir, 'include'));
+    patchLibwebrtcCCommonHeader();
   }
+}
+
+/// Windows で C API を dllimport として参照できるよう、
+/// WEBRTC_EXPORT の定義を上書き可能にする。
+///
+/// libwebrtc-c の common.h は Windows では WEBRTC_EXPORT を無条件に
+/// __declspec(dllexport) に定義する。webrtc.dll を import するプラグインは
+/// CMake 側で WEBRTC_EXPORT=__declspec(dllimport) を定義して上書きするため、
+/// #ifndef ガードを追加する。
+void patchLibwebrtcCCommonHeader() {
+  final commonHeader = childFile(
+    childDir(installDir, 'include'),
+    p.join('webrtc_c', 'common.h'),
+  );
+  if (!commonHeader.existsSync()) {
+    return;
+  }
+
+  var text = commonHeader.readAsStringSync();
+  if (text.contains('#ifndef WEBRTC_EXPORT')) {
+    return;
+  }
+
+  // 上流の common.h にある置換前の定義。パッチ済みかの判定と置換の両方で
+  // 同じ文字列を使うため、ここで 1 度だけ定義する。
+  const oldDefinition =
+      '#if defined(_WIN32) || defined(__CYGWIN__)\n'
+      '#define WEBRTC_EXPORT __declspec(dllexport)';
+  // 置換後の定義。WEBRTC_EXPORT を外から上書きできるよう #ifndef ガードを
+  // 追加する。Windows のプラグインは __declspec(dllimport) を定義する。
+  const newDefinition =
+      '#if defined(_WIN32) || defined(__CYGWIN__)\n'
+      '#ifndef WEBRTC_EXPORT\n'
+      '#define WEBRTC_EXPORT __declspec(dllexport)\n'
+      '#endif';
+  // 上流の定義が変わった場合は、誤った置換をせずにドリフトとして失敗させる。
+  if (!text.contains(oldDefinition)) {
+    failWith('libwebrtc_c common.h の WEBRTC_EXPORT 定義が見つかりません');
+  }
+
+  text = text.replaceFirst(oldDefinition, newDefinition);
+  commonHeader.writeAsStringSync(text);
 }
 
 /// 展開されたディレクトリから webrtc のヘッダ・ライブラリを
@@ -548,6 +592,8 @@ Future<int> main(List<String> args) async {
   final manifest = loadManifest();
   final state = loadState();
   installDir.createSync(recursive: true);
+  // キャッシュ済みのヘッダにも適用できるよう、取得有無に関わらず先に試す。
+  patchLibwebrtcCCommonHeader();
 
   // プラットフォーム毎に取得する
   for (final platform in platforms) {

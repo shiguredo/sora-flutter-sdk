@@ -24,6 +24,55 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # C++ リンカーを起動し、C++ のランタイムもリンクできるようにする。
 add_library(webrtc SHARED dummy.cpp)
 
+# C API のシンボル一覧から .def を生成する。
+#
+# libwebrtc-c.lib には bcryptprimitives.dll などの import library も
+# アーカイブメンバーとして含まれる。WHOLEARCHIVE を使うと lld-link が
+# import library を通常のオブジェクトとして扱い、.idata$4 のエラーになる。
+# そのため .def で C API のシンボルだけをエクスポートし、リンカに
+# 必要なオブジェクトを引かせる。
+if(WIN32)
+  get_filename_component(CLANG_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  set(LLVM_NM "${CLANG_BIN_DIR}/llvm-nm.exe")
+  if(NOT EXISTS "${LLVM_NM}")
+    find_program(LLVM_NM llvm-nm)
+  endif()
+  if(NOT LLVM_NM)
+    message(FATAL_ERROR "llvm-nm not found; it is required to generate webrtc_c_api.def")
+  endif()
+
+  execute_process(
+    COMMAND "${LLVM_NM}" --defined-only --extern-only "${LIBWEBRTC_C_LIB}"
+    OUTPUT_VARIABLE WEBRTC_NM_OUTPUT
+    ERROR_VARIABLE WEBRTC_NM_ERROR
+    RESULT_VARIABLE WEBRTC_NM_RESULT
+  )
+  if(NOT WEBRTC_NM_RESULT EQUAL 0)
+    message(FATAL_ERROR "llvm-nm failed: ${WEBRTC_NM_ERROR}")
+  endif()
+
+  string(REPLACE "\r\n" "\n" WEBRTC_NM_OUTPUT "${WEBRTC_NM_OUTPUT}")
+  string(REPLACE "\n" ";" WEBRTC_NM_LINES "${WEBRTC_NM_OUTPUT}")
+  set(WEBRTC_DEF_LINES "EXPORTS")
+  foreach(line IN LISTS WEBRTC_NM_LINES)
+    if(line MATCHES "^[0-9A-Fa-f]+[ \t]+([A-Za-z])[ \t]+((webrtc_|std_string_|libyuv_)[A-Za-z0-9_]+)$")
+      set(sym_type "${CMAKE_MATCH_1}")
+      set(sym_name "${CMAKE_MATCH_2}")
+      if(sym_type MATCHES "^[TtWw]$")
+        list(APPEND WEBRTC_DEF_LINES "  ${sym_name}")
+      elseif(sym_type MATCHES "^[RDBC]$")
+        list(APPEND WEBRTC_DEF_LINES "  ${sym_name} DATA")
+      endif()
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES WEBRTC_DEF_LINES)
+  string(REPLACE ";" "\n" WEBRTC_DEF_CONTENT "${WEBRTC_DEF_LINES}")
+  set(WEBRTC_C_API_DEF "${CMAKE_CURRENT_BINARY_DIR}/webrtc_c_api.def")
+  file(WRITE "${WEBRTC_C_API_DEF}" "${WEBRTC_DEF_CONTENT}\n")
+
+  target_link_options(webrtc PRIVATE "/DEF:${WEBRTC_C_API_DEF}")
+endif()
+
 target_link_libraries(webrtc PRIVATE
   "${LIBWEBRTC_C_LIB}"
   "${WEBRTC_LIB}"
@@ -49,9 +98,6 @@ target_link_libraries(webrtc PRIVATE
   shcore.lib
   wmcodecdspuuid.lib
 )
-
-# C API のシンボルを DLL のエクスポートテーブルへ含める。
-target_link_options(webrtc PRIVATE "/WHOLEARCHIVE:${LIBWEBRTC_C_LIB}")
 
 # libc++ のオブジェクトと MSVC STL の既定ライブラリが同時にリンクされると
 # std::terminate などが重複するため、MSVC STL の既定ライブラリを外す。

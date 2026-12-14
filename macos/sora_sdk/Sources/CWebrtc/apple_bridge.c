@@ -14,6 +14,7 @@
 #include <CoreVideo/CoreVideo.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "CWebrtc/CWebrtc.h"
@@ -467,6 +468,40 @@ static char* strdup_safe(const char* src) {
   return strdup(src);
 }
 
+// M160 の MediaStreamTrackInterface_id() は UUID を返すため、Sora の
+// `{connection_id}-{audio|video}` 形式の track ID には使えない。
+// receiver の stream id (Sora の msid) から track ID を組み立てる。
+static char* bridge_track_id_from_receiver(
+    struct webrtc_RtpReceiverInterface* receiver,
+    const char* kind,
+    const char* fallback) {
+  char* result = NULL;
+  if (receiver != NULL && kind != NULL) {
+    struct std_string_vector* stream_ids =
+        webrtc_RtpReceiverInterface_stream_ids(receiver);
+    if (stream_ids != NULL) {
+      if (std_string_vector_size(stream_ids) > 0) {
+        struct std_string* stream_id = std_string_vector_get(stream_ids, 0);
+        const char* stream_id_cstr =
+            stream_id != NULL ? std_string_c_str(stream_id) : NULL;
+        if (stream_id_cstr != NULL && stream_id_cstr[0] != '\0') {
+          const char* suffix = strcmp(kind, "video") == 0 ? "-video" : "-audio";
+          const size_t length = strlen(stream_id_cstr) + strlen(suffix) + 1;
+          result = (char*)malloc(length);
+          if (result != NULL) {
+            snprintf(result, length, "%s%s", stream_id_cstr, suffix);
+          }
+        }
+      }
+      std_string_vector_delete(stream_ids);
+    }
+  }
+  if (result == NULL) {
+    result = strdup_safe(fallback);
+  }
+  return result;
+}
+
 /* デバッグメッセージを Dart に送信する */
 static void bridge_emit_debug(SoraObserverBridge* bridge, const char* msg) {
   if (bridge->on_debug) {
@@ -621,7 +656,9 @@ static void bridge_on_track(
      * Dart 側へ渡す場合に備えて malloc 済み文字列へコピーする。
      * Dart 側へ渡した場合は Dart 側で free し、渡さなかった場合は C 側で free する。 */
   char* kind_copy = strdup_safe(kind_cstr);
-  char* track_id_copy = strdup_safe(track_id_cstr);
+  char* track_id_copy = bridge_track_id_from_receiver(
+      webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
+      track_id_cstr);
 
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {
     /* 映像トラックの処理 */
@@ -724,7 +761,9 @@ static void bridge_on_remove_track(
      * Dart 側へ渡す場合に備えて malloc 済み文字列へコピーする。
      * Dart 側へ渡した場合は Dart 側で free し、渡さなかった場合は C 側で free する。 */
   char* kind_copy = strdup_safe(kind_cstr);
-  char* track_id_copy = strdup_safe(track_id_cstr);
+  char* track_id_copy = bridge_track_id_from_receiver(
+      webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
+      track_id_cstr);
 
   void* track_ptr = NULL;
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {

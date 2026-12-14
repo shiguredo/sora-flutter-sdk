@@ -51,27 +51,41 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - `issues/0177-remove-worker-thread.md` の `set_worker_thread` の参照削除は 0177 で行う。本 issue は 0177 の完了後に実施し、参照が残っていないことを確認する。残っている場合は本 issue で参照削除を行う。
 - `issues/0153-other-check-jni-zero-dontwarn-after-m151.md` の R8 の確認は 0153 側の作業とし、本 issue の対象外とする。0153 は 0177 の完了後の配布物で確認する。
 
+## 実装メモ
+
+- `libwebrtc_c` は `0.160.0` の安定版を採用した。`Cargo.toml` の `package.metadata.external-dependencies.webrtc-build.version` は `m160.8195.0.1` であり、対象の webrtc-build リリースと一致する。
+- `webrtc_PeerConnectionFactoryDependencies_set_worker_thread` の参照削除は、0177 を待たずに本 issue で行った。M160 の pin 更新と同時に削除しないとビルドが成立しないためである。
+- M160 の C API 差分として、設計方針に記載した `AudioOptions` と `Thread_Start` に加えて次を追従した。
+  - `webrtc_PeerConnectionObserver_cbs` に `OnSignalingChange` が追加され、非 null のコールバックが必須になった。ネイティブブリッジは Dart 側で利用しない no-op を登録する。
+  - `webrtc_RTCStatsCollectorCallback_cbs` に `OnDestroy` が追加され、callback オブジェクトの破棄時に必ず呼ばれるようになった。Dart 側で `NativeCallable` を保持し、`OnDestroy` で callback 構造体と `NativeCallable` を解放する。
+- Android は JNI Zero へ移行し、`webrtc.jar` の native メソッドが `Java_J_N_*` シンボルへ変わった。`android/src/main/cpp/webrtc.ldflags` を `J/N.class` の native メソッドに合わせて再生成し、`Java_org_webrtc_SimulcastVideoEncoder_nativeCreateEncoder` は残した。
+- libwebrtc_c `0.160.0` の Apple 向け XCFramework は、同一アーカイブ内に同名オブジェクトが重複して収録されている。`-all_load` を使うと重複シンボルでリンクできないため、`macos/sora_sdk/ffi_symbols.txt` と `ios/sora_sdk/ffi_symbols.txt` に Dart FFI が解決するシンボルを列挙し、`-u` でリンク対象へ残す方式へ変更した。一覧の drift は `test/apple_ffi_symbols_test.dart` で検出する。
+- ローカルで `dart analyze`、`flutter test`、Android debug APK のビルド、iOS / macOS の Swift Package Manager ビルドを確認した。macOS / iOS のビルド成果物には `ffi_symbols.txt` の全シンボルが含まれること、Android の `libsora_sdk.so` には `webrtc.ldflags` の全シンボルと新しい C API が含まれることを確認した。
+- macOS で M160 の libwebrtc_c と Apple ブリッジから検証用 dylib を作成し、`SORA_FFI_TEST_LIBRARY_PATH` を指定して `flutter test` を実行した。FFI 依存テストを含む全 255 件が成功した。
+- Windows 向け `libwebrtc-c.lib` には、Android / Apple 専用シンボルを除く Dart FFI の全シンボルが含まれることを確認した。Linux 向け `libwebrtc_c_api.ldflags` の C API シンボルも新しいアーカイブに存在することを確認した。
+- Linux / Windows のビルドと macOS の E2E は CI または実機で確認する。
+
 ## 完了条件
 
-- [ ] `scripts/native_deps.json` の `webrtc.version` が `m160.8195.0.1`、`libwebrtc_c.version` が `0.160.0` または `0.160.0-canary.0` になっている。
-- [ ] `libwebrtc_c` のリリースのビルド元が `m160.8195.0.1` であることを確認している。
-- [ ] `scripts/native_deps.json` の `libwebrtc_c.apple_xcframework.checksum` が対象リリースの `libwebrtc_c.xcframework.zip` の SHA-256 と一致している。
-- [ ] Android / Linux / Windows 向けの各アーカイブの URL と SHA-256 が対象リリースの値と一致している (`linux_ubuntu_22_04_x86_64` が残っている場合はその分も含む)。
-- [ ] `dart run scripts/fetch_native_deps.dart android_arm64`、`dart run scripts/fetch_native_deps.dart linux_ubuntu_24_04_x86_64`、`dart run scripts/fetch_native_deps.dart windows_x86_64` がそれぞれ成功し、`required_paths` がすべて揃っている。`linux_ubuntu_22_04_x86_64` が残っている場合は同プラットフォームでも成功する。
-- [ ] iOS / macOS の `Package.swift` が新しい libwebrtc_c を参照している。
-- [ ] `lib/src/sora_sdk_version.g.dart` が新しい libwebrtc_c と `Shiguredo-Build M160` を表示している。
-- [ ] `lib/`、`android/`、`linux/` に `webrtc_PeerConnectionFactoryDependencies_set_worker_thread` と `pcFactoryDependenciesSetWorkerThread` の参照が無い。
-- [ ] `_ensureSharedFactory()` の worker thread に関するコメントが、M160 で network thread が worker thread を兼ねる記述になっている。
-- [ ] `lib/src/ffi/bindings.dart` が参照する C API シンボルが新しい libwebrtc_c にすべて存在し、シグネチャ変更に追従している。
-- [ ] `webrtc_PeerConnectionFactoryInterface_CreateAudioSource` に既定の `AudioOptions` を渡し、`webrtc_Thread_Start` の戻り値を確認している。
-- [ ] `flutter analyze` と `flutter test` が成功している。
+- [x] `scripts/native_deps.json` の `webrtc.version` が `m160.8195.0.1`、`libwebrtc_c.version` が `0.160.0` または `0.160.0-canary.0` になっている。
+- [x] `libwebrtc_c` のリリースのビルド元が `m160.8195.0.1` であることを確認している。
+- [x] `scripts/native_deps.json` の `libwebrtc_c.apple_xcframework.checksum` が対象リリースの `libwebrtc_c.xcframework.zip` の SHA-256 と一致している。
+- [x] Android / Linux / Windows 向けの各アーカイブの URL と SHA-256 が対象リリースの値と一致している (`linux_ubuntu_22_04_x86_64` が残っている場合はその分も含む)。
+- [x] `dart run scripts/fetch_native_deps.dart android_arm64`、`dart run scripts/fetch_native_deps.dart linux_ubuntu_24_04_x86_64`、`dart run scripts/fetch_native_deps.dart windows_x86_64` がそれぞれ成功し、`required_paths` がすべて揃っている。`linux_ubuntu_22_04_x86_64` が残っている場合は同プラットフォームでも成功する。
+- [x] iOS / macOS の `Package.swift` が新しい libwebrtc_c を参照している。
+- [x] `lib/src/sora_sdk_version.g.dart` が新しい libwebrtc_c と `Shiguredo-Build M160` を表示している。
+- [x] `lib/`、`android/`、`linux/` に `webrtc_PeerConnectionFactoryDependencies_set_worker_thread` と `pcFactoryDependenciesSetWorkerThread` の参照が無い。
+- [x] `_ensureSharedFactory()` の worker thread に関するコメントが、M160 で network thread が worker thread を兼ねる記述になっている。
+- [x] `lib/src/ffi/bindings.dart` が参照する C API シンボルが新しい libwebrtc_c にすべて存在し、シグネチャ変更に追従している。
+- [x] `webrtc_PeerConnectionFactoryInterface_CreateAudioSource` に既定の `AudioOptions` を渡し、`webrtc_Thread_Start` の戻り値を確認している。
+- [x] `flutter analyze` と `flutter test` が成功している。
 - [ ] Android / Linux / Windows のビルドが成功している (CI で確認)。
 - [ ] iOS / macOS の Swift Package Manager による XCFramework 取得とビルドが成功している (CI で確認)。
 - [ ] macOS の E2E で Sora に接続できることを確認している。
-- [ ] `README.md` の libwebrtc バッジが `160.8195` と `branch-heads/8195` になっている。
-- [ ] `CHANGELOG.md` の `## develop` に `[UPDATE]` が追記されている。worker thread の削除の `### misc` エントリが 0177 で追記済みであることを確認し、未追記なら本 issue で追記して重複させていない。
-- [ ] 更新対象の設定・生成物に `m150.7871`、`150.7871`、`0.150.3` が残っていない。
-- [ ] モックやスタブを使用していない。
+- [x] `README.md` の libwebrtc バッジが `160.8195` と `branch-heads/8195` になっている。
+- [x] `CHANGELOG.md` の `## develop` に `[UPDATE]` が追記されている。worker thread の削除の `### misc` エントリが 0177 で追記済みであることを確認し、未追記なら本 issue で追記して重複させていない。
+- [x] 更新対象の設定・生成物に `m150.7871`、`150.7871`、`0.150.3` が残っていない。
+- [x] モックやスタブを使用していない。
 
 ## 関連
 

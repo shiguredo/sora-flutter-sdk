@@ -15,11 +15,11 @@
 
 #include <jpeglib.h>
 
+#include <webrtc_c/api/video/adapted_video_track_source.h>
 #include <webrtc_c/api/video/i420_buffer.h>
 #include <webrtc_c/api/video/video_frame.h>
 #include <webrtc_c/api/video/video_rotation.h>
 #include <webrtc_c/libyuv.h>
-#include <webrtc_c/media/base/adapted_video_track_source.h>
 #include "sora_sdk/sora_video_constants.h"
 
 // ============================================================================

@@ -20,7 +20,7 @@ CI（`.github/workflows/e2e-test.yml`）は macOS / Windows / Linux の 3 環境
 
 | 変数 | 説明 |
 |------|------|
-| `TEST_SECRET_KEY` | 接続 metadata 用（JWT 文字列、JSON オブジェクト文字列、または平文トークン） |
+| `TEST_SECRET_KEY` | 接続 metadata 用（JWT 文字列、JSON オブジェクト文字列、または平文トークン）。未設定の場合は metadata なしで接続する（ローカル用） |
 | `TEST_SIGNALING_URLS` | シグナリング URL をカンマまたは空白区切り（例: `wss://a/signaling,wss://b/signaling`） |
 | `TEST_CHANNEL_ID_PREFIX` | チャンネル ID のプレフィックス。CI では `GITHUB_RUN_ID` と OS 名を連結し、ローカルでは時刻でユニーク化する |
 | `TEST_SEND_DURATION` | （任意）sendonly / sendrecv テストの送信継続秒数（例: `60`） |
@@ -87,6 +87,7 @@ macOS 実カメラストレス E2E（`macos_camera_runtime_stress_e2e_test.dart`
 
 `TEST_SECRET_KEY` の扱い:
 
+- 未設定の場合は metadata を送らずに接続する。ローカルで認証不要なサーバーに接続する場合は省略できる
 - `{` で始まる場合は JSON として `metadata` にそのまま使う
 - `xxxxx.yyyyy.zzzzz` 形式（JWT 風）なら文字列の `metadata` として送る
 - それ以外は `{"access_token": "<値>"}` として送る（検証環境の契約に合わせてテストコードを変える）
@@ -96,6 +97,7 @@ macOS 実カメラストレス E2E（`macos_camera_runtime_stress_e2e_test.dart`
 リポジトリルートから:
 
 ```bash
+# ローカルで認証不要な場合は省略できる
 export TEST_SECRET_KEY='...'
 export TEST_SIGNALING_URLS='wss://...'
 export TEST_CHANNEL_ID_PREFIX='e2e-local-'

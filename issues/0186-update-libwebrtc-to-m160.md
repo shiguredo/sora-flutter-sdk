@@ -74,6 +74,9 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - Windows の `webrtc.dll` を `WHOLEARCHIVE` でリンクすると、`libwebrtc-c.lib` 内の `bcryptprimitives.dll` などの import library が通常のオブジェクトとして扱われ、`lld-link` が `.idata$4 should not refer to special section 0` で失敗する。`llvm-nm` で Windows 版ライブラリの C API シンボルを列挙して `.def` を生成し、必要なオブジェクトだけをリンクする方式に変更した。
 - `webrtc.dll` の data シンボル (`webrtc_VideoRotation_0`、`webrtc_DataChannelInterface_DataState_k*` など) をプラグインから参照すると、`common.h` が `WEBRTC_EXPORT` を無条件に `__declspec(dllexport)` に定義するため、import lib の data シンボルを解決できず `LNK2001` になる。`common.h` の定義を `#ifndef` ガード付きにし、Windows プラグインでは `WEBRTC_EXPORT=__declspec(dllimport)` を定義する。ヘッダのパッチは `scripts/fetch_native_deps.dart` で取得時とキャッシュ利用時に適用する。Windows 向けアーカイブのヘッダは CRLF の場合があるため、パッチ前に LF へ揃える。
 - Linux / macOS は M160 のビルドが通り、E2E の media 系テストで `remote_track_added` の `trackId` が UUID 単体で届く事象が残っている。Sora サーバー側の track ID 形式か、SDK の `{connection_id}-audio` / `-video` 前提のどちらかを切り分ける。
+- E2E の切断中に届く `remote_track_added` の古い trackId が error event になっていたため、`_disconnecting` 中の remote track イベントを無視するようにした。
+- M160 では `webrtc_MediaStreamTrackInterface_id()` が UUID を返し、Sora の `{connection_id}-audio` / `-video` 形式にならない。`webrtc_RtpReceiverInterface_stream_ids()` の先頭 (msid) から `{connection_id}-{audio|video}` を組み立てるよう、Linux / Windows / macOS / iOS / Android の C ブリッジを修正した。
+- macOS ローカルで `video codec` E2E (VP8 / VP9 / AV1 / H264) がすべて成功した。receiver の trackId が `{sender_connection_id}-video` になり、remote track の attach / detach と stats 検証まで通った。
 - 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
 
 ## 完了条件

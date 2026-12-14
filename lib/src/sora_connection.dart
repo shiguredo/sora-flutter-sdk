@@ -2069,6 +2069,14 @@ class SoraConnection {
   @visibleForTesting
   bool get disconnectingForTest => _disconnecting;
 
+  /// テスト専用に、`_disconnecting` フラグを設定する。
+  ///
+  /// 切断中に届く remote track イベントの抑制を検証するために使う。
+  @visibleForTesting
+  void setDisconnectingForTest(bool value) {
+    _disconnecting = value;
+  }
+
   /// テスト専用に、`_abnormalTerminationStarted` フラグの現在値を返す。
   ///
   /// `disconnect()` の finally で併せてリセットされることを検証するために使う。
@@ -2222,6 +2230,14 @@ class SoraConnection {
         type == 'remote_track_removed' ||
         type == 'remote_video_track_added' ||
         type == 'remote_video_track_removed') {
+      // 切断中は teardown に伴う遅延した track イベントを無視する。
+      // 接続終了後に古い trackId 形式のイベントが届いてもエラーにしない。
+      if (_disconnecting) {
+        _emitDebugMessage(
+          'Ignore remote track event while disconnecting: $type',
+        );
+        return;
+      }
       try {
         if (type == 'remote_track_added') {
           final kind = _requireRemoteTrackKind(data, type: type);

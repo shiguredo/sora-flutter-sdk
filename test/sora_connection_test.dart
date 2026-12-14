@@ -159,6 +159,27 @@ void main() {
       }
     });
 
+    test('切断中の remote_track_added は無視する', () async {
+      final connection = createConnection();
+      final errors = <SoraConnectionErrorEvent>[];
+      final sub = connection.events.listen((event) {
+        if (event is SoraConnectionErrorEvent) {
+          errors.add(event);
+        }
+      });
+      try {
+        connection.setDisconnectingForTest(true);
+        await connection.handleWebrtcEventForTest(
+          'remote_track_added',
+          <String, Object?>{'kind': 'audio', 'trackId': 'invalid-id'},
+        );
+        expect(errors, isEmpty);
+      } finally {
+        await sub.cancel();
+        await disposeConnection(connection);
+      }
+    });
+
     test('異常終了の teardown 失敗が zone unhandled error にならない', () async {
       final connection = createConnection();
       final debugMessages = <String>[];

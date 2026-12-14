@@ -48,7 +48,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - Windows は libwebrtc_c `0.156.2` 以降 clang-cl と libc++ でビルドされており、MSVC でビルドする既存の Windows プラグインとは STL が衝突する。`libwebrtc-c.lib` を静的リンクせず、Windows 専用の `webrtc.dll` に分離する。
   - `webrtc.dll` は clang-cl + libc++ でビルドし、`libwebrtc-c.lib`、`webrtc.lib`、libc++ / unwind / Windows システムライブラリをリンクする。C API シンボルは `llvm-nm` で列挙した `.def` でエクスポートし、`WHOLEARCHIVE` は使わない。
   - `webrtc.dll` は Dart FFI が利用する C API シンボルをエクスポートする。
-  - `sora_sdk_plugin.dll` は `webrtc.dll` の import lib にリンクし、C API 経由で呼び出す。
+  - `sora_sdk_plugin.dll` は `webrtc.dll` の import lib にリンクし、C API を `__declspec(dllimport)` で呼び出す。
   - import lib は既存の `webrtc.lib` (webrtc-build の libwebrtc) と名前が衝突するため、`webrtc_dll.lib` などの別名にする。
   - `webrtc.dll` は Flutter アプリのバンドルに含める。
   - Dart 側は Windows のみ `webrtc.dll` から C API シンボルを解決する。プラグインから再エクスポートする方式でもよいが、シンボル数が多いため Windows 専用の読み込み分岐を優先する。
@@ -72,6 +72,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - Linux / Windows のビルドと macOS の E2E は CI または実機で確認する。
 - Windows の CI で、`libwebrtc-c.lib` を MSVC の Windows プラグインへ静的リンクすると、libc++ と MSVC STL の `std::terminate` / `std::bad_variant_access` が重複し、`ntdll` / `synchronization` / `userenv` / `unwind` 系のシンボルが未解決になることを確認した (2026-12-14)。`libwebrtc-c.lib` には `buildtools/third_party/libc++` のオブジェクトが含まれる。このため Windows は `webrtc.dll` に分離する方針へ変更した。
 - Windows の `webrtc.dll` を `WHOLEARCHIVE` でリンクすると、`libwebrtc-c.lib` 内の `bcryptprimitives.dll` などの import library が通常のオブジェクトとして扱われ、`lld-link` が `.idata$4 should not refer to special section 0` で失敗する。`llvm-nm` で Windows 版ライブラリの C API シンボルを列挙して `.def` を生成し、必要なオブジェクトだけをリンクする方式に変更した。
+- `webrtc.dll` の data シンボル (`webrtc_VideoRotation_0`、`webrtc_DataChannelInterface_DataState_k*` など) をプラグインから参照すると、`common.h` が `WEBRTC_EXPORT` を無条件に `__declspec(dllexport)` に定義するため、import lib の data シンボルを解決できず `LNK2001` になる。`common.h` の定義を `#ifndef` ガード付きにし、Windows プラグインでは `WEBRTC_EXPORT=__declspec(dllimport)` を定義する。ヘッダのパッチは `scripts/fetch_native_deps.dart` で取得時とキャッシュ利用時に適用する。
 - Linux / macOS は M160 のビルドが通り、E2E の media 系テストで `remote_track_added` の `trackId` が UUID 単体で届く事象が残っている。Sora サーバー側の track ID 形式か、SDK の `{connection_id}-audio` / `-video` 前提のどちらかを切り分ける。
 - 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
 

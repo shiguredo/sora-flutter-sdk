@@ -77,6 +77,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - E2E の切断中に届く `remote_track_added` の古い trackId が error event になっていたため、`_disconnecting` 中の remote track イベントを無視するようにした。
 - M160 では `webrtc_MediaStreamTrackInterface_id()` が UUID を返し、Sora の `{connection_id}-audio` / `-video` 形式にならない。`webrtc_RtpReceiverInterface_stream_ids()` の先頭 (msid) から `{connection_id}-{audio|video}` を組み立てるよう、Linux / Windows / macOS / iOS / Android の C ブリッジを修正した。
 - macOS ローカルで `video codec` E2E (VP8 / VP9 / AV1 / H264) がすべて成功した。receiver の trackId が `{sender_connection_id}-video` になり、remote track の attach / detach と stats 検証まで通った。
+- `remote media stream` E2E で、sender 切断後の `remote_track_removed` が UUID のまま届き、`remote_track_removed requires trackId with Sora connection id format` になっていた。remove 時は receiver の stream id が空になるため、add 時の raw track ID と Sora 形式の track ID の対応を C ブリッジでキャッシュし、remove 時に再利用するよう修正した。
 - 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
 
 ## 完了条件

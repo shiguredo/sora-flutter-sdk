@@ -252,7 +252,8 @@ jobs:
             -o "${archive_file}"
           echo "${archive_sha256}  ${archive_file}" | sha256sum -c -
           rm -rf "${HOME}/flutter"
-          unzip -q "${archive_file}" -d "${HOME}"
+          # windows-2025 の Git Bash には unzip が無いため、Windows 標準の tar を使う。
+          tar.exe -xf "$(cygpath -w "${archive_file}")" -C "$(cygpath -w "${HOME}")"
 
       - name: Add Flutter to PATH
         run: echo "${HOME}/flutter/bin" >> "${GITHUB_PATH}"

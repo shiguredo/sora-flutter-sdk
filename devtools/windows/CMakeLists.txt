@@ -46,7 +46,9 @@ function(APPLY_STANDARD_SETTINGS TARGET)
   # libwebrtc-c.lib が /MT（静的リリース CRT）でビルドされているため、全構成で /MT を使用する
   target_compile_options(${TARGET} PRIVATE "/MT")
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
-  target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
+  # /MT はリリース CRT をリンクするため、Debug 構成でも _DEBUG を定義しない。
+  # 定義すると STL がデバッグ版 (libcpmtd0.lib) を選択し、
+  # デバッグ CRT のシンボルが未解決になる。
 endfunction()
 
 # Flutter library and tool build rules.

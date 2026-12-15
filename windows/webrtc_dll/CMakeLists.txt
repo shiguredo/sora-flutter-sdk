@@ -24,6 +24,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # C++ リンカーを起動し、C++ のランタイムもリンクできるようにする。
 add_library(webrtc SHARED dummy.cpp)
 
+# dummy.cpp は日本語コメントを含む UTF-8 ソースなので、コードページに
+# 依存せずコンパイルできるよう MSVC では /utf-8 を指定する。
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  target_compile_options(webrtc PRIVATE /utf-8)
+endif()
+
 # C API のシンボル一覧から .def を生成する。
 #
 # libwebrtc-c.lib には bcryptprimitives.dll などの import library も

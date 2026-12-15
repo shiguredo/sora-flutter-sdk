@@ -30,42 +30,88 @@ add_library(webrtc SHARED dummy.cpp)
 # アーカイブメンバーとして含まれる。WHOLEARCHIVE を使うと lld-link が
 # import library を通常のオブジェクトとして扱い、.idata$4 のエラーになる。
 # そのため .def で C API のシンボルだけをエクスポートし、リンカに
-# 必要なオブジェクトを引かせる。
+# 必要なオブジェクトを引かせる。シンボル一覧はコンパイラのツールセットに
+# 合わせて取得する。Visual Studio の C++ ツールセットだけでビルドできるよう、
+# MSVC では dumpbin 相当の link.exe /dump /symbols を使う。
 if(WIN32)
-  get_filename_component(CLANG_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
-  set(LLVM_NM "${CLANG_BIN_DIR}/llvm-nm.exe")
-  if(NOT EXISTS "${LLVM_NM}")
-    find_program(LLVM_NM llvm-nm)
-  endif()
-  if(NOT LLVM_NM)
-    message(FATAL_ERROR "llvm-nm not found; it is required to generate webrtc_c_api.def")
-  endif()
-
-  execute_process(
-    COMMAND "${LLVM_NM}" --defined-only --extern-only "${LIBWEBRTC_C_LIB}"
-    OUTPUT_VARIABLE WEBRTC_NM_OUTPUT
-    ERROR_VARIABLE WEBRTC_NM_ERROR
-    RESULT_VARIABLE WEBRTC_NM_RESULT
-  )
-  if(NOT WEBRTC_NM_RESULT EQUAL 0)
-    message(FATAL_ERROR "llvm-nm failed: ${WEBRTC_NM_ERROR}")
-  endif()
-
-  string(REPLACE "\r\n" "\n" WEBRTC_NM_OUTPUT "${WEBRTC_NM_OUTPUT}")
-  string(REPLACE "\n" ";" WEBRTC_NM_LINES "${WEBRTC_NM_OUTPUT}")
-  set(WEBRTC_DEF_LINES "EXPORTS")
-  foreach(line IN LISTS WEBRTC_NM_LINES)
-    if(line MATCHES "^[0-9A-Fa-f]+[ \t]+([A-Za-z])[ \t]+((webrtc_|std_string_|libyuv_)[A-Za-z0-9_]+)$")
-      set(sym_type "${CMAKE_MATCH_1}")
-      set(sym_name "${CMAKE_MATCH_2}")
-      if(sym_type MATCHES "^[TtWw]$")
-        list(APPEND WEBRTC_DEF_LINES "  ${sym_name}")
-      elseif(sym_type MATCHES "^[RDBC]$")
-        list(APPEND WEBRTC_DEF_LINES "  ${sym_name} DATA")
-      endif()
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    get_filename_component(CLANG_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    set(LLVM_NM "${CLANG_BIN_DIR}/llvm-nm.exe")
+    if(NOT EXISTS "${LLVM_NM}")
+      find_program(LLVM_NM llvm-nm)
     endif()
-  endforeach()
+    if(NOT LLVM_NM)
+      message(FATAL_ERROR "llvm-nm not found; it is required to generate webrtc_c_api.def")
+    endif()
+
+    execute_process(
+      COMMAND "${LLVM_NM}" --defined-only --extern-only "${LIBWEBRTC_C_LIB}"
+      OUTPUT_VARIABLE WEBRTC_SYMBOL_OUTPUT
+      ERROR_VARIABLE WEBRTC_SYMBOL_ERROR
+      RESULT_VARIABLE WEBRTC_SYMBOL_RESULT
+    )
+    if(NOT WEBRTC_SYMBOL_RESULT EQUAL 0)
+      message(FATAL_ERROR "llvm-nm failed: ${WEBRTC_SYMBOL_ERROR}")
+    endif()
+
+    string(REPLACE "\r\n" "\n" WEBRTC_SYMBOL_OUTPUT "${WEBRTC_SYMBOL_OUTPUT}")
+    string(REPLACE "\n" ";" WEBRTC_SYMBOL_LINES "${WEBRTC_SYMBOL_OUTPUT}")
+    set(WEBRTC_DEF_LINES "EXPORTS")
+    foreach(line IN LISTS WEBRTC_SYMBOL_LINES)
+      if(line MATCHES "^[0-9A-Fa-f]+[ \t]+([A-Za-z])[ \t]+((webrtc_|std_string_|libyuv_)[A-Za-z0-9_]+)$")
+        set(sym_type "${CMAKE_MATCH_1}")
+        set(sym_name "${CMAKE_MATCH_2}")
+        if(sym_type MATCHES "^[TtWw]$")
+          list(APPEND WEBRTC_DEF_LINES "  ${sym_name}")
+        elseif(sym_type MATCHES "^[RDBC]$")
+          list(APPEND WEBRTC_DEF_LINES "  ${sym_name} DATA")
+        endif()
+      endif()
+    endforeach()
+  elseif(MSVC)
+    # link.exe の /dump /symbols で COFF シンボルテーブルを取得する。
+    # 出力形式は dumpbin /symbols と同じで、定義済みの外部シンボルは
+    # `SECTn ... External | <name>`、未定義は `UNDEF ... External | <name>`
+    # になる。関数は型の列に `()` が付き、データには付かない。
+    if(NOT CMAKE_LINKER)
+      message(FATAL_ERROR "link.exe not found; it is required to generate webrtc_c_api.def")
+    endif()
+    # /symbols の出力は巨大なので一度ファイルへ書き、必要な行だけを読む。
+    set(WEBRTC_SYMBOL_FILE "${CMAKE_CURRENT_BINARY_DIR}/webrtc_c_api_symbols.txt")
+    execute_process(
+      COMMAND "${CMAKE_LINKER}" /dump /symbols "${LIBWEBRTC_C_LIB}"
+      OUTPUT_FILE "${WEBRTC_SYMBOL_FILE}"
+      ERROR_VARIABLE WEBRTC_SYMBOL_ERROR
+      RESULT_VARIABLE WEBRTC_SYMBOL_RESULT
+    )
+    if(NOT WEBRTC_SYMBOL_RESULT EQUAL 0)
+      message(FATAL_ERROR "link.exe /dump /symbols failed: ${WEBRTC_SYMBOL_ERROR}")
+    endif()
+
+    file(STRINGS "${WEBRTC_SYMBOL_FILE}" WEBRTC_SYMBOL_LINES
+      REGEX "^[0-9A-Fa-f]+[ ]+[0-9A-Fa-f]+[ ]+SECT[0-9A-Fa-f]+[ ]+.*External[ ]+\\|[ ]*(webrtc_|std_string_|libyuv_)[A-Za-z0-9_]+[ ]*$")
+    file(REMOVE "${WEBRTC_SYMBOL_FILE}")
+
+    set(WEBRTC_DEF_LINES "EXPORTS")
+    foreach(line IN LISTS WEBRTC_SYMBOL_LINES)
+      if(line MATCHES "\\|[ ]*((webrtc_|std_string_|libyuv_)[A-Za-z0-9_]+)[ ]*$")
+        set(sym_name "${CMAKE_MATCH_1}")
+        if(line MATCHES "\\(\\)")
+          list(APPEND WEBRTC_DEF_LINES "  ${sym_name}")
+        else()
+          list(APPEND WEBRTC_DEF_LINES "  ${sym_name} DATA")
+        endif()
+      endif()
+    endforeach()
+  else()
+    message(FATAL_ERROR "Unsupported compiler for webrtc.dll: ${CMAKE_CXX_COMPILER_ID}")
+  endif()
+
   list(REMOVE_DUPLICATES WEBRTC_DEF_LINES)
+  list(LENGTH WEBRTC_DEF_LINES WEBRTC_DEF_LINE_COUNT)
+  if(WEBRTC_DEF_LINE_COUNT LESS_EQUAL 1)
+    message(FATAL_ERROR "Failed to extract C API symbols from ${LIBWEBRTC_C_LIB}")
+  endif()
   string(REPLACE ";" "\n" WEBRTC_DEF_CONTENT "${WEBRTC_DEF_LINES}")
   set(WEBRTC_C_API_DEF "${CMAKE_CURRENT_BINARY_DIR}/webrtc_c_api.def")
   file(WRITE "${WEBRTC_C_API_DEF}" "${WEBRTC_DEF_CONTENT}\n")

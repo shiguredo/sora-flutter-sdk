@@ -18,6 +18,8 @@ set(WEBRTC_DLL_IMPORT_LIB "${WEBRTC_DLL_BUILD_DIR}/$<CONFIG>/webrtc_dll.lib")
 set(WEBRTC_DLL "${WEBRTC_DLL_BUILD_DIR}/$<CONFIG>/webrtc.dll")
 
 # libwebrtc-c を clang-cl + libc++ の webrtc.dll に分離する。
+# libwebrtc-c.lib / webrtc.lib は clang-cl + libc++ でビルド済みだが、
+# DLL 側でコンパイルするのは STL を使わないダミーだけなので MSVC ツールセットでよい。
 # 親プロジェクトの generator に合わせて、別の CMake プロジェクトとしてビルドする。
 if(CMAKE_GENERATOR MATCHES "Visual Studio")
   set(WEBRTC_DLL_GENERATOR_ARGS -G "${CMAKE_GENERATOR}")
@@ -26,12 +28,12 @@ if(CMAKE_GENERATOR MATCHES "Visual Studio")
   else()
     list(APPEND WEBRTC_DLL_GENERATOR_ARGS -A x64)
   endif()
-  list(APPEND WEBRTC_DLL_GENERATOR_ARGS -T ClangCL)
 else()
   set(WEBRTC_DLL_GENERATOR_ARGS
-    -G "Ninja"
-    -DCMAKE_C_COMPILER=clang-cl
-    -DCMAKE_CXX_COMPILER=clang-cl
+    -G "${CMAKE_GENERATOR}"
+    "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+    "-DCMAKE_BUILD_TYPE=$<CONFIG>"
   )
 endif()
 

@@ -46,7 +46,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
   - `const` 修飾の追加 (`webrtc_*_Release` など) は Dart FFI の `Pointer<T>` では区別しないため、バインディングの型変更は不要である。
   - 上記以外に削除・変更された C API があれば、`0.160.0-canary.0` の `bindings.rs` と `include/webrtc_c` を正として追従する。
 - Windows は libwebrtc_c `0.156.2` 以降 clang-cl と libc++ でビルドされており、MSVC でビルドする既存の Windows プラグインとは STL が衝突する。`libwebrtc-c.lib` を静的リンクせず、Windows 専用の `webrtc.dll` に分離する。
-  - `webrtc.dll` は clang-cl + libc++ でビルドし、`libwebrtc-c.lib`、`webrtc.lib`、libc++ / unwind / Windows システムライブラリをリンクする。C API シンボルは `llvm-nm` で列挙した `.def` でエクスポートし、`WHOLEARCHIVE` は使わない。
+  - `libwebrtc-c.lib` と `webrtc.lib` は clang-cl + libc++ でビルド済みであり、それらをリンクする `webrtc.dll` を別の CMake プロジェクトで作る。DLL 側でコンパイルするのは STL を使わないダミーだけなので MSVC ツールセットでビルドできるようにする。C API シンボルは MSVC では `link.exe /dump /symbols`、clang-cl では `llvm-nm` で列挙した `.def` でエクスポートし、`WHOLEARCHIVE` は使わない。
   - `webrtc.dll` は Dart FFI が利用する C API シンボルをエクスポートする。
   - `sora_sdk_plugin.dll` は `webrtc.dll` の import lib にリンクし、C API を `__declspec(dllimport)` で呼び出す。
   - import lib は既存の `webrtc.lib` (webrtc-build の libwebrtc) と名前が衝突するため、`webrtc_dll.lib` などの別名にする。
@@ -78,6 +78,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - M160 では `webrtc_MediaStreamTrackInterface_id()` が UUID を返し、Sora の `{connection_id}-audio` / `-video` 形式にならない。`webrtc_RtpReceiverInterface_stream_ids()` の先頭 (msid) から `{connection_id}-{audio|video}` を組み立てるよう、Linux / Windows / macOS / iOS / Android の C ブリッジを修正した。
 - macOS ローカルで `video codec` E2E (VP8 / VP9 / AV1 / H264) がすべて成功した。receiver の trackId が `{sender_connection_id}-video` になり、remote track の attach / detach と stats 検証まで通った。
 - `remote media stream` E2E で、sender 切断後の `remote_track_removed` が UUID のまま届き、`remote_track_removed requires trackId with Sora connection id format` になっていた。remove 時は receiver の stream id が空になるため、add 時の raw track ID と Sora 形式の track ID の対応を C ブリッジでキャッシュし、remove 時に再利用するよう修正した。
+- 2026-12-15: Visual Studio 18 Community で ClangCL ツールセットが無い環境では、`webrtc_dll_target` が `MSB8020` で失敗した。DLL 側でコンパイルするのは STL を使わないダミーだけなので、MSVC ツールセットでビルドし、MSVC では `link.exe /dump /symbols` から `.def` を生成するように変更した。ClangCL ツールセットで生成済みの `webrtc_dll` ビルドディレクトリが残っている場合は手動で削除する。
 - 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
 
 ## 完了条件
@@ -97,7 +98,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - [x] Android / Linux のビルドが成功している (CI で確認)。
 - [ ] Windows のビルドが成功している (`webrtc.dll` 対応後)。
 - [x] iOS / macOS の Swift Package Manager による XCFramework 取得とビルドが成功している (CI で確認)。
-- [ ] Windows の `webrtc.dll` が clang-cl + libc++ でビルドされ、`sora_sdk_plugin.dll` から C API 経由でリンクできる。
+- [ ] Windows の `webrtc.dll` が libwebrtc-c の clang-cl + libc++ オブジェクトを含んでビルドされ、`sora_sdk_plugin.dll` から C API 経由でリンクできる。ClangCL ツールセットのない Visual Studio でもビルドできる。
 - [ ] Windows の Dart FFI が `webrtc.dll` の C API シンボルを解決できる。
 - [ ] Windows の E2E が成功している。
 - [ ] Linux / macOS の E2E が成功している (`remote_track_added` の `trackId` 対応後)。

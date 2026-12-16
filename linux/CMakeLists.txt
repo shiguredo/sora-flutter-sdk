@@ -25,6 +25,10 @@ add_library(${PLUGIN_NAME} SHARED
 )
 
 apply_standard_settings(${PLUGIN_NAME})
+# libwebrtc-c のヘッダは関数プロトタイプ内で opaque な構造体を宣言するため、
+# clang の -Wvisibility が発生する。Flutter の apply_standard_settings が
+# -Werror を付けるため、サードパーティヘッダ由来のこの警告だけを無効化する。
+target_compile_options(${PLUGIN_NAME} PRIVATE -Wno-visibility)
 set_target_properties(${PLUGIN_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)
 # dart:ffi の DynamicLibrary.open('libsora_sdk.so') に合わせて出力名を設定する
 set_target_properties(${PLUGIN_NAME} PROPERTIES OUTPUT_NAME sora_sdk)

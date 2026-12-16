@@ -13,11 +13,33 @@ set(LIBWEBRTC_C_BUILD_DIR "${LIBWEBRTC_C_DIR}/build-windows_x86_64")
 set(WEBRTC_INCLUDE_DIR "${LIBWEBRTC_C_BUILD_DIR}/_deps/webrtc/include")
 set(LIBWEBRTC_C_LIB "${LIBWEBRTC_C_BUILD_DIR}/libwebrtc-c.lib")
 set(WEBRTC_LIB "${LIBWEBRTC_C_BUILD_DIR}/_deps/webrtc/lib/webrtc.lib")
+set(WEBRTC_DLL_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/webrtc_dll")
+set(WEBRTC_DLL_IMPORT_LIB "${WEBRTC_DLL_BUILD_DIR}/$<CONFIG>/webrtc_dll.lib")
+set(WEBRTC_DLL "${WEBRTC_DLL_BUILD_DIR}/$<CONFIG>/webrtc.dll")
 
-# === sora_sdk_plugin.dll (MethodChannel + dart:ffi 統合) ===
-# 他プラットフォーム (macOS/iOS/Linux/Android) と同様に、
-# MethodChannel プラグインコードと dart:ffi C ブリッジを
-# 単一の共有ライブラリに統合する。
+# libwebrtc-c を clang-cl + libc++ の webrtc.dll に分離する。
+# libwebrtc-c.lib / webrtc.lib は clang-cl + libc++ でビルド済みだが、
+# DLL 側でコンパイルするのは STL を使わないダミーだけなので MSVC ツールセットでよい。
+# 親プロジェクトの generator に合わせて、別の CMake プロジェクトとしてビルドする。
+if(CMAKE_GENERATOR MATCHES "Visual Studio")
+  set(WEBRTC_DLL_GENERATOR_ARGS -G "${CMAKE_GENERATOR}")
+  if(CMAKE_GENERATOR_PLATFORM)
+    list(APPEND WEBRTC_DLL_GENERATOR_ARGS -A "${CMAKE_GENERATOR_PLATFORM}")
+  else()
+    list(APPEND WEBRTC_DLL_GENERATOR_ARGS -A x64)
+  endif()
+else()
+  set(WEBRTC_DLL_GENERATOR_ARGS
+    -G "${CMAKE_GENERATOR}"
+    "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+    "-DCMAKE_BUILD_TYPE=$<CONFIG>"
+  )
+endif()
+
+# === sora_sdk_plugin.dll (MethodChannel + sora_* ブリッジ) ===
+# libwebrtc-c の C API は Windows だけ webrtc.dll に分離する。
+# プラグインは MethodChannel と sora_* ブリッジを持ち、C API は import lib 経由で呼ぶ。
 
 add_library(${PLUGIN_NAME} SHARED
   "push_audio_device.cpp"
@@ -34,6 +56,20 @@ add_library(${PLUGIN_NAME} SHARED
   "windows_bridge.c"
 )
 
+add_custom_target(webrtc_dll_target
+  COMMAND "${CMAKE_COMMAND}"
+    -S "${CMAKE_CURRENT_SOURCE_DIR}/webrtc_dll"
+    -B "${WEBRTC_DLL_BUILD_DIR}"
+    ${WEBRTC_DLL_GENERATOR_ARGS}
+    "-DLIBWEBRTC_C_LIB=${LIBWEBRTC_C_LIB}"
+    "-DWEBRTC_LIB=${WEBRTC_LIB}"
+  COMMAND "${CMAKE_COMMAND}"
+    --build "${WEBRTC_DLL_BUILD_DIR}"
+    --config "$<CONFIG>"
+  VERBATIM
+)
+add_dependencies(${PLUGIN_NAME} webrtc_dll_target)
+
 apply_standard_settings(${PLUGIN_NAME})
 set_target_properties(${PLUGIN_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)
 set_target_properties(${PLUGIN_NAME} PROPERTIES
@@ -48,20 +84,22 @@ target_compile_options(${PLUGIN_NAME} PRIVATE "/wd4115")
 target_compile_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Release>:/Zi>")
 target_link_options(${PLUGIN_NAME} PRIVATE "$<$<CONFIG:Release>:/DEBUG:FULL>")
 target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
+# webrtc.dll から C API を import するため、ヘッダの WEBRTC_EXPORT を
+# __declspec(dllimport) に上書きする。共通ヘッダ側は #ifndef ガード付き。
+target_compile_definitions(${PLUGIN_NAME} PRIVATE
+  "WEBRTC_EXPORT=__declspec(dllimport)")
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(${PLUGIN_NAME} PRIVATE
   "${LIBWEBRTC_C_DIR}/include"
   "${WEBRTC_INCLUDE_DIR}"
 )
-# libwebrtc-c は dllexport 済みの C API シンボルを持つ静的ライブラリ。
-# WHOLEARCHIVE ですべてのオブジェクトファイルを強制リンクし、
-# dart:ffi から lookup される全シンボルを DLL のエクスポートテーブルに含める。
+# libwebrtc-c の静的ライブラリは webrtc.dll にリンクし、
+# プラグインはその import lib だけをリンクする。
 target_link_libraries(${PLUGIN_NAME} PRIVATE
   flutter
   flutter_wrapper_plugin
-  "${LIBWEBRTC_C_LIB}"
-  "${WEBRTC_LIB}"
+  "${WEBRTC_DLL_IMPORT_LIB}"
   mfplat.lib
   mf.lib
   mfreadwrite.lib
@@ -81,9 +119,6 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE
   shcore.lib
   wmcodecdspuuid.lib
 )
-target_link_options(${PLUGIN_NAME} PRIVATE
-  "/WHOLEARCHIVE:${LIBWEBRTC_C_LIB}"
-)
 
 # ビルド時にネイティブ依存を自動取得する
 find_program(DART_EXECUTABLE dart)
@@ -95,11 +130,12 @@ if(DART_EXECUTABLE)
     WORKING_DIRECTORY "${SORA_SDK_ROOT}/.."
   )
   add_dependencies(${PLUGIN_NAME} fetch_native_deps_windows)
+  add_dependencies(webrtc_dll_target fetch_native_deps_windows)
 endif()
 
 # 他プラットフォームと同様に dart:ffi コードはプラグイン DLL に統合済みのため、
-# 追加のバンドルライブラリは不要。
+# webrtc.dll だけをアプリのバンドルへコピーする。
 set(sora_sdk_bundled_libraries
-  ""
+  "${WEBRTC_DLL}"
   PARENT_SCOPE
 )

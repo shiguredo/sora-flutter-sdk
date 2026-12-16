@@ -226,6 +226,10 @@ final class WebrtcAudioSourceInterfaceRefcounted extends Opaque {}
 // `AudioSourceInterface` の raw 実体。
 final class WebrtcAudioSourceInterface extends Opaque {}
 
+// local audio source 生成時に渡す音声処理オプションの実体。
+// C API 側は nullptr を受け付けないため、必ず生成して渡す。
+final class WebrtcAudioOptions extends Opaque {}
+
 // `AudioTrackInterface` の refcounted ハンドル。
 final class WebrtcAudioTrackInterfaceRefcounted extends Opaque {}
 
@@ -499,17 +503,23 @@ typedef SimulcastEncoderAdapterCastToVideoEncoderDartFn =
 // 接続状態・ICE・track・DataChannel のイベント入口になる。
 //
 // フィールド順序:
-// 1. OnStandardizedIceConnectionChange(int32 new_state, void* user_data)
-// 2. OnConnectionChange(int32 new_state, void* user_data)
-// 3. OnIceCandidate(const IceCandidate*, void* user_data)
-// 4. OnIceCandidateError(address, address_len, port, url, url_len,
+// 1. OnSignalingChange(int32 new_state, void* user_data)
+// 2. OnStandardizedIceConnectionChange(int32 new_state, void* user_data)
+// 3. OnConnectionChange(int32 new_state, void* user_data)
+// 4. OnIceCandidate(const IceCandidate*, void* user_data)
+// 5. OnIceCandidateError(address, address_len, port, url, url_len,
 //    error_code, error_text, error_text_len, void* user_data)
-// 5. OnTrack(RtpTransceiverInterface_refcounted*, void* user_data)
-// 6. OnRemoveTrack(RtpReceiverInterface_refcounted*, void* user_data)
-// 7. OnDataChannel(DataChannelInterface_refcounted*, void* user_data)
-// 8. OnDestroy(void* user_data)
-// 9. OnIceGatheringChange(int32 new_state, void* user_data)
+// 6. OnTrack(RtpTransceiverInterface_refcounted*, void* user_data)
+// 7. OnRemoveTrack(RtpReceiverInterface_refcounted*, void* user_data)
+// 8. OnDataChannel(DataChannelInterface_refcounted*, void* user_data)
+// 9. OnDestroy(void* user_data)
+// 10. OnIceGatheringChange(int32 new_state, void* user_data)
 final class PeerConnectionObserverCbs extends Struct {
+  external Pointer<
+    NativeFunction<Void Function(Int32 newState, Pointer<Void> userData)>
+  >
+  onSignalingChange;
+
   external Pointer<
     NativeFunction<Void Function(Int32 newState, Pointer<Void> userData)>
   >
@@ -687,6 +697,10 @@ final class RTCStatsCollectorCallbackCbs extends Struct {
     >
   >
   onStatsDelivered;
+
+  // M160 で追加された callback で、callback オブジェクトの破棄時に必ず呼ばれる。
+  external Pointer<NativeFunction<Void Function(Pointer<Void> userData)>>
+  onDestroy;
 }
 
 // callback ベース custom `VideoEncoderFactory` の vtable。
@@ -710,12 +724,17 @@ final class VideoEncoderFactoryCbs extends Struct {
 
 class LibWebrtcC {
   final DynamicLibrary _lib;
+  final DynamicLibrary _bridgeLib;
 
   // 共有ライブラリハンドルを保持し、各 C シンボルを lazy lookup する。
   //
   // `late final` を使うことで、未使用シンボルの lookup コストを避けつつ、
   // 必要になった時点で例外付きで解決失敗を表面化させる。
-  LibWebrtcC(this._lib);
+  //
+  // Windows では libwebrtc-c の C API を webrtc.dll から、sora_* ブリッジを
+  // sora_sdk_plugin.dll から解決するため、ブリッジ用のライブラリを別に受け取る。
+  LibWebrtcC(this._lib, {DynamicLibrary? bridgeLib})
+    : _bridgeLib = bridgeLib ?? _lib;
 
   // --- std_string ---
   // C++ 文字列を Dart 側へ取り出したり、逆に native API へ渡すための最小 API。
@@ -789,8 +808,8 @@ class LibWebrtcC {
 
   late final threadStart = _lib
       .lookupFunction<
-        Void Function(Pointer<WebrtcThread>),
-        void Function(Pointer<WebrtcThread>)
+        Int32 Function(Pointer<WebrtcThread>),
+        int Function(Pointer<WebrtcThread>)
       >('webrtc_Thread_Start');
 
   late final threadStop = _lib
@@ -836,7 +855,7 @@ class LibWebrtcC {
       >('webrtc_CreateAudioDeviceModule');
 
   // abort を setjmp/longjmp で捕捉するラッパー
-  late final soraCreateAudioDeviceModule = _lib
+  late final soraCreateAudioDeviceModule = _bridgeLib
       .lookupFunction<
         Pointer<WebrtcAudioDeviceModuleRefcounted> Function(
           Pointer<WebrtcEnvironment>,
@@ -848,7 +867,7 @@ class LibWebrtcC {
         )
       >('sora_create_audio_device_module');
 
-  late final createAndroidAudioDeviceModule = _lib
+  late final createAndroidAudioDeviceModule = _bridgeLib
       .lookupFunction<
         Pointer<WebrtcAudioDeviceModuleRefcounted> Function(
           Pointer<WebrtcEnvironment>,
@@ -1349,18 +1368,6 @@ class LibWebrtcC {
         )
       >('webrtc_PeerConnectionFactoryDependencies_set_network_thread');
 
-  late final pcFactoryDependenciesSetWorkerThread = _lib
-      .lookupFunction<
-        Void Function(
-          Pointer<WebrtcPeerConnectionFactoryDependencies>,
-          Pointer<WebrtcThread>,
-        ),
-        void Function(
-          Pointer<WebrtcPeerConnectionFactoryDependencies>,
-          Pointer<WebrtcThread>,
-        )
-      >('webrtc_PeerConnectionFactoryDependencies_set_worker_thread');
-
   late final pcFactoryDependenciesSetSignalingThread = _lib
       .lookupFunction<
         Void Function(
@@ -1705,14 +1712,14 @@ class LibWebrtcC {
       >('webrtc_PeerConnectionDependencies_delete');
 
   // Android のシステム信頼ストアを利用する TURN-TLS verifier を設定する。
-  late final androidSetSystemTlsCertVerifier = _lib
+  late final androidSetSystemTlsCertVerifier = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<WebrtcPeerConnectionDependencies>),
         void Function(Pointer<WebrtcPeerConnectionDependencies>)
       >('sora_android_set_system_tls_cert_verifier');
 
   // Apple のシステム信頼ストアを利用する TURN-TLS verifier を設定する。
-  late final appleSetSystemTlsCertVerifier = _lib
+  late final appleSetSystemTlsCertVerifier = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<WebrtcPeerConnectionDependencies>),
         void Function(Pointer<WebrtcPeerConnectionDependencies>)
@@ -2707,6 +2714,22 @@ class LibWebrtcC {
         )
       >('webrtc_RtpEncodingParameters_vector_push_back');
 
+  // --- AudioOptions ---
+  // local audio source 生成時に渡す音声処理オプションを扱う API。
+  // M160 の C API は CreateAudioSource に options を必須で要求する。
+
+  late final audioOptionsNew = _lib
+      .lookupFunction<
+        Pointer<WebrtcAudioOptions> Function(),
+        Pointer<WebrtcAudioOptions> Function()
+      >('webrtc_AudioOptions_new');
+
+  late final audioOptionsDelete = _lib
+      .lookupFunction<
+        Void Function(Pointer<WebrtcAudioOptions>),
+        void Function(Pointer<WebrtcAudioOptions>)
+      >('webrtc_AudioOptions_delete');
+
   // --- AudioSource ---
   // local audio track 作成前の source を factory から得る API。
 
@@ -2714,10 +2737,12 @@ class LibWebrtcC {
       .lookupFunction<
         Void Function(
           Pointer<WebrtcPeerConnectionFactoryInterface>,
+          Pointer<WebrtcAudioOptions>,
           Pointer<Pointer<WebrtcAudioSourceInterfaceRefcounted>>,
         ),
         void Function(
           Pointer<WebrtcPeerConnectionFactoryInterface>,
+          Pointer<WebrtcAudioOptions>,
           Pointer<Pointer<WebrtcAudioSourceInterfaceRefcounted>>,
         )
       >('webrtc_PeerConnectionFactoryInterface_CreateAudioSource');
@@ -2741,19 +2766,19 @@ class LibWebrtcC {
   // --- PushAudioDevice (Sora SDK 独自) ---
   // Dart 側から PCM データを注入可能なカスタム AudioDeviceModule。
 
-  late final soraCreatePushAudioDevice = _lib
+  late final soraCreatePushAudioDevice = _bridgeLib
       .lookupFunction<
         Pointer<WebrtcAudioDeviceModuleRefcounted> Function(),
         Pointer<WebrtcAudioDeviceModuleRefcounted> Function()
       >('sora_create_push_audio_device');
 
-  late final soraPushAudioOnData = _lib
+  late final soraPushAudioOnData = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<Int16>, Int32, Int32, Int32),
         void Function(Pointer<Int16>, int, int, int)
       >('sora_push_audio_on_data');
 
-  late final soraPullAudioData = _lib
+  late final soraPullAudioData = _bridgeLib
       .lookupFunction<
         Int32 Function(Pointer<Int16>, Int32, Int32, Int32),
         int Function(Pointer<Int16>, int, int, int)
@@ -3182,7 +3207,7 @@ class LibWebrtcC {
         Pointer<WebrtcI420BufferRefcounted> Function(Pointer<WebrtcVideoFrame>)
       >('webrtc_VideoFrame_video_frame_buffer');
 
-  late final soraVideoFrameCreate = _lib
+  late final soraVideoFrameCreate = _bridgeLib
       .lookupFunction<
         Pointer<SoraVideoFrameUnique> Function(
           Pointer<WebrtcI420BufferRefcounted>,
@@ -3198,13 +3223,13 @@ class LibWebrtcC {
         )
       >('sora_video_frame_create');
 
-  late final soraVideoFrameUniqueGet = _lib
+  late final soraVideoFrameUniqueGet = _bridgeLib
       .lookupFunction<
         Pointer<WebrtcVideoFrame> Function(Pointer<SoraVideoFrameUnique>),
         Pointer<WebrtcVideoFrame> Function(Pointer<SoraVideoFrameUnique>)
       >('sora_video_frame_unique_get');
 
-  late final soraVideoFrameUniqueDelete = _lib
+  late final soraVideoFrameUniqueDelete = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<SoraVideoFrameUnique>),
         void Function(Pointer<SoraVideoFrameUnique>)
@@ -3239,7 +3264,7 @@ class LibWebrtcC {
   // WebRTC スレッド上の observer callback を安全なデータへ変換して
   // Dart 側 `NativeCallable.listener` へ中継する Sora 独自 bridge API。
 
-  late final soraObserverBridgeCreate = _lib
+  late final soraObserverBridgeCreate = _bridgeLib
       .lookupFunction<
         Pointer<SoraObserverBridge> Function(
           Pointer<
@@ -3325,7 +3350,7 @@ class LibWebrtcC {
         )
       >('sora_observer_bridge_create');
 
-  late final soraObserverBridgeGetObserver = _lib
+  late final soraObserverBridgeGetObserver = _bridgeLib
       .lookupFunction<
         Pointer<WebrtcPeerConnectionObserver> Function(
           Pointer<SoraObserverBridge>,
@@ -3335,13 +3360,13 @@ class LibWebrtcC {
         )
       >('sora_observer_bridge_get_observer');
 
-  late final soraObserverBridgeDestroy = _lib
+  late final soraObserverBridgeDestroy = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<SoraObserverBridge>),
         void Function(Pointer<SoraObserverBridge>)
       >('sora_observer_bridge_destroy');
 
-  late final soraObserverBridgeSetupDc = _lib
+  late final soraObserverBridgeSetupDc = _bridgeLib
       .lookupFunction<
         Pointer<Void> Function(
           Pointer<SoraObserverBridge>,
@@ -3367,7 +3392,7 @@ class LibWebrtcC {
         )
       >('sora_observer_bridge_setup_dc');
 
-  late final soraObserverBridgeDestroyDc = _lib
+  late final soraObserverBridgeDestroyDc = _bridgeLib
       .lookupFunction<
         Void Function(Pointer<Void>, Pointer<WebrtcDataChannelInterface>),
         void Function(Pointer<Void>, Pointer<WebrtcDataChannelInterface>)

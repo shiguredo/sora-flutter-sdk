@@ -83,6 +83,15 @@ typedef void (*dart_on_datachannel_fn)(void* dc_ref,
                                        void* user_data);
 typedef void (*dart_on_debug_fn)(char* message, void* user_data);
 
+/* M160 の remote track remove では receiver の stream id が空になり、
+ * Sora 形式の track ID を組み立てられないことがある。add 時の元の
+ * track ID (UUID) と Sora 形式の track ID の対応を保持して remove 時に使う。 */
+typedef struct TrackIdCacheEntry {
+  char* source_id;
+  char* sora_id;
+  struct TrackIdCacheEntry* next;
+} TrackIdCacheEntry;
+
 typedef struct SoraObserverBridge {
   dart_on_state_fn on_connection_change;
   dart_on_state_fn on_ice_connection_change;
@@ -100,6 +109,8 @@ typedef struct SoraObserverBridge {
   CONDITION_VARIABLE inflight_cond;
   int disposed;
   int inflight_count;
+
+  TrackIdCacheEntry* track_id_cache;
 } SoraObserverBridge;
 
 /* bridge のコールバックインフライトを開始する。
@@ -135,6 +146,119 @@ static char* strdup_safe(const char* src) {
     return empty;
   }
   return _strdup(src);
+}
+
+/* M160 の MediaStreamTrackInterface_id() は UUID を返すため、Sora の
+ * `{connection_id}-{audio|video}` 形式の track ID には使えない。
+ * receiver の stream id (Sora の msid) から track ID を組み立てる。 */
+static char* bridge_track_id_from_receiver(
+    struct webrtc_RtpReceiverInterface* receiver,
+    const char* kind,
+    const char* fallback) {
+  char* result = NULL;
+  if (receiver != NULL && kind != NULL) {
+    struct std_string_vector* stream_ids =
+        webrtc_RtpReceiverInterface_stream_ids(receiver);
+    if (stream_ids != NULL) {
+      if (std_string_vector_size(stream_ids) > 0) {
+        struct std_string* stream_id = std_string_vector_get(stream_ids, 0);
+        const char* stream_id_cstr =
+            stream_id != NULL ? std_string_c_str(stream_id) : NULL;
+        if (stream_id_cstr != NULL && stream_id_cstr[0] != '\0') {
+          const char* suffix = strcmp(kind, "video") == 0 ? "-video" : "-audio";
+          const size_t length = strlen(stream_id_cstr) + strlen(suffix) + 1;
+          result = (char*)malloc(length);
+          if (result != NULL) {
+            snprintf(result, length, "%s%s", stream_id_cstr, suffix);
+          }
+        }
+      }
+      std_string_vector_delete(stream_ids);
+    }
+  }
+  if (result == NULL) {
+    result = strdup_safe(fallback);
+  }
+  return result;
+}
+
+/* add 時の元の track ID と Sora 形式の track ID の対応を保存する。 */
+static void bridge_cache_track_id(SoraObserverBridge* bridge,
+                                  const char* source_id,
+                                  const char* sora_id) {
+  if (bridge == NULL || source_id == NULL || sora_id == NULL) {
+    return;
+  }
+  if (source_id[0] == '\0' || sora_id[0] == '\0') {
+    return;
+  }
+
+  EnterCriticalSection(&bridge->lock);
+  TrackIdCacheEntry* entry = bridge->track_id_cache;
+  while (entry != NULL) {
+    if (strcmp(entry->source_id, source_id) == 0) {
+      free(entry->sora_id);
+      entry->sora_id = strdup_safe(sora_id);
+      LeaveCriticalSection(&bridge->lock);
+      return;
+    }
+    entry = entry->next;
+  }
+
+  entry = (TrackIdCacheEntry*)malloc(sizeof(TrackIdCacheEntry));
+  if (entry != NULL) {
+    entry->source_id = strdup_safe(source_id);
+    entry->sora_id = strdup_safe(sora_id);
+    entry->next = bridge->track_id_cache;
+    bridge->track_id_cache = entry;
+  }
+  LeaveCriticalSection(&bridge->lock);
+}
+
+/* remove 時の元の track ID に対応する Sora 形式の track ID を取り出す。
+ * 見つかった場合は所有権を呼び出し側へ移す。 */
+static char* bridge_take_cached_track_id(SoraObserverBridge* bridge,
+                                         const char* source_id) {
+  if (bridge == NULL || source_id == NULL) {
+    return NULL;
+  }
+
+  char* result = NULL;
+  EnterCriticalSection(&bridge->lock);
+  TrackIdCacheEntry** link = &bridge->track_id_cache;
+  while (*link != NULL) {
+    TrackIdCacheEntry* entry = *link;
+    if (strcmp(entry->source_id, source_id) == 0) {
+      *link = entry->next;
+      result = entry->sora_id;
+      free(entry->source_id);
+      free(entry);
+      break;
+    }
+    link = &entry->next;
+  }
+  LeaveCriticalSection(&bridge->lock);
+  return result;
+}
+
+/* bridge 破棄時に track ID の対応を解放する。 */
+static void bridge_free_track_id_cache(SoraObserverBridge* bridge) {
+  if (bridge == NULL) {
+    return;
+  }
+
+  EnterCriticalSection(&bridge->lock);
+  TrackIdCacheEntry* entry = bridge->track_id_cache;
+  bridge->track_id_cache = NULL;
+  LeaveCriticalSection(&bridge->lock);
+
+  while (entry != NULL) {
+    TrackIdCacheEntry* next = entry->next;
+    free(entry->source_id);
+    free(entry->sora_id);
+    free(entry);
+    entry = next;
+  }
 }
 
 /* デバッグメッセージを Dart に送信する */
@@ -266,7 +390,10 @@ static void bridge_on_track(
   const char* kind_cstr = std_string_c_str(std_string_unique_get(kind));
   const char* track_id_cstr = std_string_c_str(std_string_unique_get(track_id));
   char* kind_copy = strdup_safe(kind_cstr);
-  char* track_id_copy = strdup_safe(track_id_cstr);
+  char* track_id_copy = bridge_track_id_from_receiver(
+      webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
+      track_id_cstr);
+  bridge_cache_track_id(bridge, track_id_cstr, track_id_copy);
 
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {
     bridge_emit_debug(bridge, "native: ontrack kind=video");
@@ -349,7 +476,14 @@ static void bridge_on_remove_track(
   const char* kind_cstr = std_string_c_str(std_string_unique_get(kind));
   const char* track_id_cstr = std_string_c_str(std_string_unique_get(track_id));
   char* kind_copy = strdup_safe(kind_cstr);
-  char* track_id_copy = strdup_safe(track_id_cstr);
+  char* track_id_copy = bridge_track_id_from_receiver(
+      webrtc_RtpReceiverInterface_refcounted_get(receiver_ref), kind_cstr,
+      track_id_cstr);
+  char* cached_track_id = bridge_take_cached_track_id(bridge, track_id_cstr);
+  if (cached_track_id != NULL) {
+    free(track_id_copy);
+    track_id_copy = cached_track_id;
+  }
 
   void* track_ptr = NULL;
   if (kind_cstr != NULL && strcmp(kind_cstr, "video") == 0) {
@@ -446,6 +580,13 @@ static void bridge_on_datachannel(
 }
 
 static void noop_destroy(void* user_data) {
+  (void)user_data;
+}
+
+// OnSignalingChange は Dart 側で利用しないが、M160 の C API は
+// コールバックが非 null であることを前提に呼び出すため no-op を登録する。
+static void noop_signaling_change(int new_state, void* user_data) {
+  (void)new_state;
   (void)user_data;
 }
 
@@ -605,6 +746,7 @@ __declspec(dllexport) SoraObserverBridge* sora_observer_bridge_create(
 
   struct webrtc_PeerConnectionObserver_cbs obs_cbs;
   memset(&obs_cbs, 0, sizeof(obs_cbs));
+  obs_cbs.OnSignalingChange = noop_signaling_change;
   obs_cbs.OnStandardizedIceConnectionChange = bridge_on_ice_connection_change;
   obs_cbs.OnConnectionChange = bridge_on_connection_change;
   obs_cbs.OnIceGatheringChange = bridge_on_ice_gathering_change;
@@ -649,6 +791,7 @@ __declspec(dllexport) void sora_observer_bridge_destroy(
   }
   LeaveCriticalSection(&bridge->lock);
 
+  bridge_free_track_id_cache(bridge);
   DeleteCriticalSection(&bridge->lock);
   free(bridge);
 }

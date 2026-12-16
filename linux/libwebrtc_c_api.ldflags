@@ -23,6 +23,8 @@
 -Wl,--undefined=webrtc_AudioDeviceModule_refcounted_get
 -Wl,--undefined=webrtc_AudioEncoderFactory_Release
 -Wl,--undefined=webrtc_AudioEncoderFactory_refcounted_get
+-Wl,--undefined=webrtc_AudioOptions_delete
+-Wl,--undefined=webrtc_AudioOptions_new
 -Wl,--undefined=webrtc_AudioSourceInterface_Release
 -Wl,--undefined=webrtc_AudioSourceInterface_refcounted_get
 -Wl,--undefined=webrtc_AudioTrackInterface_Release
@@ -106,7 +108,6 @@
 -Wl,--undefined=webrtc_PeerConnectionFactoryDependencies_set_signaling_thread
 -Wl,--undefined=webrtc_PeerConnectionFactoryDependencies_set_video_decoder_factory
 -Wl,--undefined=webrtc_PeerConnectionFactoryDependencies_set_video_encoder_factory
--Wl,--undefined=webrtc_PeerConnectionFactoryDependencies_set_worker_thread
 -Wl,--undefined=webrtc_PeerConnectionFactoryInterface_CreateAudioSource
 -Wl,--undefined=webrtc_PeerConnectionFactoryInterface_CreateAudioTrack
 -Wl,--undefined=webrtc_PeerConnectionFactoryInterface_CreateLocalMediaStream

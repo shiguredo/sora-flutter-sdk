@@ -9,6 +9,15 @@
 - FIX
   - バグ修正
 
+## develop
+
+- [UPDATE] libwebrtc-c を `0.160.0` に更新する
+  - libwebrtc を `m160.8195.0.1` に更新する
+  - @t-miya
+- [UPDATE] libwebrtc-c の worker thread 設定 API の削除に追随する
+  - 削除された worker thread 設定 API への参照を削除する
+  - @t-miya
+
 ## 2026.2.0
 
 **リリース日**: 2026-11-10

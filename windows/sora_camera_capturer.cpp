@@ -12,11 +12,11 @@
 
 // libwebrtc-c / libyuv
 // webrtc_c.h は Objective-C ヘッダを含むため Windows ではインクルードしない。
+#include <webrtc_c/api/video/adapted_video_track_source.h>
 #include <webrtc_c/api/video/i420_buffer.h>
 #include <webrtc_c/api/video/video_frame.h>
 #include <webrtc_c/api/video/video_rotation.h>
 #include <webrtc_c/libyuv.h>
-#include <webrtc_c/media/base/adapted_video_track_source.h>
 
 // libyuv の FOURCC_ABGR 値。
 // webrtc_c/libyuv.h は FOURCC_ARGB / FOURCC_BGRA しかエクスポートしていないため、

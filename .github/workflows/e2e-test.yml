@@ -252,7 +252,8 @@ jobs:
             -o "${archive_file}"
           echo "${archive_sha256}  ${archive_file}" | sha256sum -c -
           rm -rf "${HOME}/flutter"
-          unzip -q "${archive_file}" -d "${HOME}"
+          # Git Bash の tar は GNU tar のため、Windows 標準の bsdtar を明示する。
+          /c/Windows/System32/tar.exe -xf "$(cygpath -w "${archive_file}")" -C "$(cygpath -w "${HOME}")"
 
       - name: Add Flutter to PATH
         run: echo "${HOME}/flutter/bin" >> "${GITHUB_PATH}"

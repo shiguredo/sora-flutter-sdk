@@ -20,17 +20,24 @@ void main() {
   testWidgets('sendrecv: メディア未指定でダミー映像を送信し明示切断までを検証する', (
     WidgetTester tester,
   ) async {
-    final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim() ?? '';
+    final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim();
     final urlsRaw = Platform.environment['TEST_SIGNALING_URLS']?.trim();
     final channelPrefix =
         Platform.environment['TEST_CHANNEL_ID_PREFIX']?.trim();
 
+    expect(secretKey, isNotNull, reason: 'TEST_SECRET_KEY を設定してください。');
     expect(urlsRaw, isNotNull, reason: 'TEST_SIGNALING_URLS を設定してください。');
     expect(
       channelPrefix,
       isNotNull,
       reason: 'TEST_CHANNEL_ID_PREFIX を設定してください。',
     );
+    expect(
+      secretKey!.isNotEmpty,
+      isTrue,
+      reason: 'TEST_SECRET_KEY は空文字列ではないこと。',
+    );
+
     final signalingUrls = parseSignalingUrls(urlsRaw!);
     expect(
       signalingUrls,

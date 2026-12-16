@@ -87,20 +87,23 @@ final class E2eEnvironment {
   final Object? metadata;
 }
 
-/// E2E テスト用の環境変数を読み込み、接続設定を返す。
-///
-/// `TEST_SIGNALING_URLS` と `TEST_CHANNEL_ID_PREFIX` は必須。
-/// `TEST_SECRET_KEY` は省略可能で、未設定の場合は metadata なしで接続する。
+/// 必須環境変数を読み込み、E2E テスト用の設定を返す。
 E2eEnvironment loadE2eEnvironment() {
-  final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim() ?? '';
+  final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim();
   final urlsRaw = Platform.environment['TEST_SIGNALING_URLS']?.trim();
   final channelPrefix = Platform.environment['TEST_CHANNEL_ID_PREFIX']?.trim();
 
+  expect(secretKey, isNotNull, reason: 'TEST_SECRET_KEY を設定してください。');
   expect(urlsRaw, isNotNull, reason: 'TEST_SIGNALING_URLS を設定してください。');
   expect(
     channelPrefix,
     isNotNull,
     reason: 'TEST_CHANNEL_ID_PREFIX を設定してください。',
+  );
+  expect(
+    secretKey!.isNotEmpty,
+    isTrue,
+    reason: 'TEST_SECRET_KEY は空文字列ではないこと。',
   );
 
   final signalingUrls = parseSignalingUrls(urlsRaw!);

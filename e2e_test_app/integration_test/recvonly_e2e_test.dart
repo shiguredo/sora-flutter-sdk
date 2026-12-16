@@ -17,11 +17,12 @@ void main() {
   testWidgets('recvonly: connect and verify stats suggest DTLS/ICE', (
     WidgetTester tester,
   ) async {
-    final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim() ?? '';
+    final secretKey = Platform.environment['TEST_SECRET_KEY']?.trim();
     final urlsRaw = Platform.environment['TEST_SIGNALING_URLS']?.trim();
     final channelPrefix =
         Platform.environment['TEST_CHANNEL_ID_PREFIX']?.trim();
 
+    expect(secretKey, isNotNull, reason: 'Set TEST_SECRET_KEY for E2E.');
     expect(
       urlsRaw,
       isNotNull,
@@ -29,6 +30,8 @@ void main() {
     );
     expect(channelPrefix, isNotNull,
         reason: 'Set TEST_CHANNEL_ID_PREFIX for E2E.');
+    expect(secretKey!.isNotEmpty, isTrue);
+
     final signalingUrls = parseSignalingUrls(urlsRaw!);
     expect(
       signalingUrls,

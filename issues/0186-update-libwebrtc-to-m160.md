@@ -1,7 +1,7 @@
 # libwebrtc を m160 に上げる
 
 - Created: 2026-12-08
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-16
 - Branch: feature/update-libwebrtc-to-m160
 - Polished: 2026-12-08
 - Deps-Open: 0177
@@ -80,6 +80,7 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - `remote media stream` E2E で、sender 切断後の `remote_track_removed` が UUID のまま届き、`remote_track_removed requires trackId with Sora connection id format` になっていた。remove 時は receiver の stream id が空になるため、add 時の raw track ID と Sora 形式の track ID の対応を C ブリッジでキャッシュし、remove 時に再利用するよう修正した。
 - 2026-12-15: Visual Studio 18 Community で ClangCL ツールセットが無い環境では、`webrtc_dll_target` が `MSB8020` で失敗した。DLL 側でコンパイルするのは STL を使わないダミーだけなので、MSVC ツールセットでビルドし、MSVC では `link.exe /dump /symbols` から `.def` を生成するように変更した。ClangCL ツールセットで生成済みの `webrtc_dll` ビルドディレクトリが残っている場合は手動で削除する。
 - 2026-12-14 の CI で、Linux / Windows の `adapted_video_track_source.h` のパス変更と Linux の `-Wno-visibility` を修正し、Windows E2E の Flutter SDK 展開を Windows 標準 bsdtar に変更した。
+- 2026-12-16: 2026-12-15 の CI ([run 49476319864](https://github.com/shiguredo/sora-flutter-sdk/actions/runs/49476319864)) が Linux / macOS / Windows / Android の全ビルドで成功し、E2E Test ([run 49476319874](https://github.com/shiguredo/sora-flutter-sdk/actions/runs/49476319874)) が全ジョブで成功した。Windows での動作も確認した。
 
 ## 完了条件
 
@@ -96,22 +97,38 @@ M151 以降には、Android の `webrtc.jar` に JNI Zero の生成クラスが�
 - [x] `webrtc_PeerConnectionFactoryInterface_CreateAudioSource` に既定の `AudioOptions` を渡し、`webrtc_Thread_Start` の戻り値を確認している。
 - [x] `flutter analyze` と `flutter test` が成功している。
 - [x] Android / Linux のビルドが成功している (CI で確認)。
-- [ ] Windows のビルドが成功している (`webrtc.dll` 対応後)。
+- [x] Windows のビルドが成功している (`webrtc.dll` 対応後)。
 - [x] iOS / macOS の Swift Package Manager による XCFramework 取得とビルドが成功している (CI で確認)。
-- [ ] Windows の `webrtc.dll` が libwebrtc-c の clang-cl + libc++ オブジェクトを含んでビルドされ、`sora_sdk_plugin.dll` から C API 経由でリンクできる。ClangCL ツールセットのない Visual Studio でもビルドできる。
-- [ ] Windows の Dart FFI が `webrtc.dll` の C API シンボルを解決できる。
-- [ ] Windows の E2E が成功している。
-- [ ] Linux / macOS の E2E が成功している (`remote_track_added` の `trackId` 対応後)。
+- [x] Windows の `webrtc.dll` が libwebrtc-c の clang-cl + libc++ オブジェクトを含んでビルドされ、`sora_sdk_plugin.dll` から C API 経由でリンクできる。ClangCL ツールセットのない Visual Studio でもビルドできる。
+- [x] Windows の Dart FFI が `webrtc.dll` の C API シンボルを解決できる。
+- [x] Windows の E2E が成功している。
+- [x] Linux / macOS の E2E が成功している (`remote_track_added` の `trackId` 対応後)。
 - [x] `README.md` の libwebrtc バッジが `160.8195` と `branch-heads/8195` になっている。
 - [x] `CHANGELOG.md` の `## develop` に `[UPDATE]` が追記されている。worker thread の削除の `### misc` エントリが 0177 で追記済みであることを確認し、未追記なら本 issue で追記して重複させていない。
 - [x] 更新対象の設定・生成物に `m150.7871`、`150.7871`、`0.150.3` が残っていない。
 - [x] モックやスタブを使用していない。
 
+## 解決方法
+
+libwebrtc を M160 に更新し、M160 の C API 変更とプラットフォーム差分へ追従した。
+
+- `scripts/native_deps.json` の pin を `m160.8195.0.1` / `0.160.0` に更新し、各プラットフォームのアーカイブ、Apple XCFramework、`Package.swift`、`lib/src/sora_sdk_version.g.dart`、README バッジを更新した
+- worker thread 設定 API の削除、`AudioOptions` 追加、`Thread_Start` の戻り値変更、`RTCStatsCollectorCallback` の `OnDestroy` 追加など M160 の C API 差分へ追従した
+- Android の JNI Zero 移行、Apple XCFramework の重複シンボル対応、Windows の `webrtc.dll` 分離と MSVC ビルド対応を行った
+- M160 で変わったトラック ID を receiver の stream id から組み立て、remove 時のキャッシュで追従した
+- `README.md` の libwebrtc バッジと `CHANGELOG.md` の `[UPDATE]` を更新した
+
+確認:
+
+- CI ([run 49476319864](https://github.com/shiguredo/sora-flutter-sdk/actions/runs/49476319864)) が Linux / macOS / Windows / Android の全ビルドで成功した
+- E2E Test ([run 49476319874](https://github.com/shiguredo/sora-flutter-sdk/actions/runs/49476319874)) が全ジョブで成功した
+- Windows での動作を確認した
+
 ## 関連
 
-- [0154: WebRTC build を M150 の最新リリースに更新する](closed/0154-update-webrtc-build-to-m150-latest.md) (native 依存の pin 更新手順)
-- [0177: webrtc-rs の worker_thread 削除に追随する](0177-remove-worker-thread.md) (本 issue の前提。0177 で `set_worker_thread` の参照削除を行う)
-- [0153: libwebrtc M151 以降で R8 の jni_zero dontwarn が不要か確認する](0153-other-check-jni-zero-dontwarn-after-m151.md) (本 issue の対象外。0177 の完了後に 0153 側で確認する)
-- [0184: linux_ubuntu_22_04_x86_64 のネイティブ依存定義を削除する](0184-remove-linux-ubuntu-22-04-native-deps.md) (本 issue の対象外。22.04 定義の削除)
+- [0154: WebRTC build を M150 の最新リリースに更新する](0154-update-webrtc-build-to-m150-latest.md) (native 依存の pin 更新手順)
+- [0177: webrtc-rs の worker_thread 削除に追随する](../0177-remove-worker-thread.md) (本 issue の前提。0177 で `set_worker_thread` の参照削除を行う)
+- [0153: libwebrtc M151 以降で R8 の jni_zero dontwarn が不要か確認する](../0153-other-check-jni-zero-dontwarn-after-m151.md) (本 issue の対象外。0177 の完了後に 0153 側で確認する)
+- [0184: linux_ubuntu_22_04_x86_64 のネイティブ依存定義を削除する](../0184-remove-linux-ubuntu-22-04-native-deps.md) (本 issue の対象外。22.04 定義の削除)
 - webrtc-build `m160.8195.0.1`: https://github.com/shiguredo-webrtc-build/webrtc-build/releases/tag/m160.8195.0.1
 - webrtc-rs `0.160.0-canary.0`: https://github.com/shiguredo/webrtc-rs/releases/tag/0.160.0-canary.0

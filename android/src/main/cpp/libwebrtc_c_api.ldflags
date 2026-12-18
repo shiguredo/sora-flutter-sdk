@@ -210,10 +210,12 @@
 -Wl,--undefined=webrtc_SdpParseError_description
 -Wl,--undefined=webrtc_SdpParseError_unique_delete
 -Wl,--undefined=webrtc_SdpParseError_unique_get
--Wl,--undefined=webrtc_SimulcastEncoderAdapter_cast_to_webrtc_VideoEncoder
--Wl,--undefined=webrtc_SimulcastEncoderAdapter_new
 -Wl,--undefined=webrtc_SdpType_kAnswer
 -Wl,--undefined=webrtc_SdpType_kOffer
+-Wl,--undefined=webrtc_SdpVideoFormat_is_equal
+-Wl,--undefined=webrtc_SdpVideoFormat_new
+-Wl,--undefined=webrtc_SdpVideoFormat_unique_delete
+-Wl,--undefined=webrtc_SdpVideoFormat_unique_get
 -Wl,--undefined=webrtc_SessionDescriptionInterface_ToString
 -Wl,--undefined=webrtc_SessionDescriptionInterface_unique_get
 -Wl,--undefined=webrtc_SetLocalDescriptionObserverInterface_make_ref_counted
@@ -224,6 +226,8 @@
 -Wl,--undefined=webrtc_Thread_Stop
 -Wl,--undefined=webrtc_Thread_unique_delete
 -Wl,--undefined=webrtc_Thread_unique_get
+-Wl,--undefined=webrtc_VideoEncoderFactory_Create
+-Wl,--undefined=webrtc_VideoEncoder_unique_delete
 -Wl,--undefined=webrtc_VideoFrame_unique_delete
 -Wl,--undefined=webrtc_VideoFrame_unique_get
 -Wl,--undefined=webrtc_VideoFrame_video_frame_buffer

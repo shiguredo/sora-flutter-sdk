@@ -17,6 +17,17 @@
 - [UPDATE] libwebrtc-c の worker thread 設定 API の削除に追随する
   - 削除された worker thread 設定 API への参照を削除する
   - @t-miya
+- [FIX] Dart 3.14 で接続時にアプリが終了する問題を修正する
+  - SimulcastVideoEncoderFactory の callback を C ブリッジへ移す
+  - @t-miya
+- [FIX] `Sora.supportedVideoCodecTypes` が正しいコーデック一覧を返さない問題を修正する
+  - `webrtc_SdpVideoFormat_get_name` の戻り値を `std_string` として扱い、正しいコーデック名を取得する
+  - @t-miya
+
+### misc
+
+- [ADD] Windows CI に SimulcastVideoEncoderFactory の FFI テストを追加する
+  - @t-miya
 
 ### misc
 

@@ -33,6 +33,7 @@ Dart 3.14 環境で Sora に接続すると、`SimulcastVideoEncoderFactory` が
 - `test/simulcast_video_encoder_factory_test.dart` を更新し、GetSupportedFormats が inner factory と同じ形式を返すこと、Create が encoder を返すこと、null 入力、dispose、所有権移譲、生成失敗時の状態を検証する。テストはモックやスタブを使わず、実際の C ブリッジと libwebrtc-c の API を呼ぶ。既存の `onNativeDestroy` のテストは新しい実装に合わせて置き換える。
 - Windows の FFI テストが `webrtc.dll` と `sora_sdk_plugin.dll` を解決できるよう、`test/support/ffi_test_environment.dart` に `LibWebrtcC` を `loadLibWebrtcC()` と Windows では `bridgeLib: loadSoraSdkBridge()` で生成する共通処理を追加し、`test/simulcast_video_encoder_factory_test.dart` の `LibWebrtcC` 生成をそこへ寄せる。あわせて `.github/workflows/ci.yml` の Windows ジョブで devtools のビルド成果物の DLL を読み込んで `test/simulcast_video_encoder_factory_test.dart` を実行するステップを追加する。
 - `CHANGELOG.md` の `## develop` に `[FIX]` エントリを追加する。
+- `webrtc_SdpVideoFormat_get_name` の戻り値を `std::string` として扱うよう修正し、`Sora.supportedVideoCodecTypes` の FFI テストを追加する。テストで adapter の生成と形式の完全一致を検証するため、`lib/src/ffi/bindings.dart` に `SdpVideoFormat` の生成・比較 API の lookup を追加し、各プラットフォームのシンボル一覧を更新する。これは本 issue の検証中に判明した既存の不具合を併せて修正するものとする。
 - Flutter 3.50.3 / Dart 3.14.3 環境での `flutter test` と devtools からの接続確認 (映像送信の開始・停止でアプリが終了しないこと) は、0191 の Flutter 3.50.3 移行後に 0191 で実施する。本 issue では Flutter 3.47.2 / Dart 3.13.2 で `flutter test` と C ブリッジのテストが成功することを確認する。
 
 ## 完了条件
@@ -44,6 +45,7 @@ Dart 3.14 環境で Sora に接続すると、`SimulcastVideoEncoderFactory` が
 - [ ] `dart analyze lib test` が成功する
 - [ ] `test/simulcast_video_encoder_factory_test.dart` の FFI テストが Windows で `webrtc.dll` と `sora_sdk_plugin.dll` を解決して成功する
 - [ ] `CHANGELOG.md` の `## develop` に `[FIX]` エントリが追加されている
+- [ ] `Sora.supportedVideoCodecTypes` の FFI テストが追加され、成功する
 - [ ] モックやスタブを使用していない
 
 ## 関連 issue

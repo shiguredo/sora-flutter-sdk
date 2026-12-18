@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:sora_sdk/src/ffi/bindings.dart';
+import 'package:sora_sdk/src/ffi/library_loader.dart';
 
 const _libraryPathEnvironmentKey = 'SORA_FFI_TEST_LIBRARY_PATH';
 
@@ -53,4 +54,15 @@ FfiTestEnvironment prepareFfiTestEnvironment() {
   }
 
   return const FfiTestEnvironment._(skipReason: null);
+}
+
+/// FFI テストで使用する `LibWebrtcC` を生成します。
+///
+/// Windows では libwebrtc-c の C API と sora_* ブリッジが別 DLL に
+/// 分かれているため、ブリッジ用のライブラリも渡します。
+LibWebrtcC createFfiTestLibrary() {
+  return LibWebrtcC(
+    loadLibWebrtcC(),
+    bridgeLib: Platform.isWindows ? loadSoraSdkBridge() : null,
+  );
 }

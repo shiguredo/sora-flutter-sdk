@@ -1,6 +1,6 @@
 // libwebrtc-c C API の手書き dart:ffi バインディング
 //
-// jni_onload.c と SoraRtcClient.swift で使用される関数のみを定義する。
+// C ブリッジと Dart 側の FFI 呼び出しで使用する関数を定義する。
 // このモジュールでは「薄い関数解決レイヤー」に徹し、所有権・解放順序・
 // 高レベルの制御フローは `webrtc_client.dart` など上位レイヤーで扱う。
 // ignore_for_file: public_member_api_docs
@@ -59,29 +59,23 @@ final class WebrtcVideoEncoderFactory extends Opaque {}
 // video encoder factory の unique ownership ハンドル。
 final class WebrtcVideoEncoderFactoryUnique extends Opaque {}
 
+// 映像エンコーダーの unique ownership ハンドル。
+final class WebrtcVideoEncoderUnique extends Opaque {}
+
 // video decoder factory の unique ownership ハンドル。
 final class WebrtcVideoDecoderFactoryUnique extends Opaque {}
 
 // 映像デコーダー生成元の raw factory。
 final class WebrtcVideoDecoderFactory extends Opaque {}
 
-// 個別の映像エンコーダー実体。
-final class WebrtcVideoEncoder extends Opaque {}
-
-// 映像エンコーダーの unique ownership ハンドル。
-final class WebrtcVideoEncoderUnique extends Opaque {}
-
 // エンコード対象 codec 情報を持つ `SdpVideoFormat`。
 final class WebrtcSdpVideoFormat extends Opaque {}
 
+// `SdpVideoFormat` の unique ownership ハンドル。
+final class WebrtcSdpVideoFormatUnique extends Opaque {}
+
 // `SdpVideoFormat` 一覧を保持する vector。
 final class WebrtcSdpVideoFormatVector extends Opaque {}
-
-// simulcast 用に複数 encoder を束ねる adapter 実体。
-final class WebrtcSimulcastEncoderAdapter extends Opaque {}
-
-// simulcast encoder adapter の unique ownership ハンドル。
-final class WebrtcSimulcastEncoderAdapterUnique extends Opaque {}
 
 // iOS/macOS の ObjC `RTCVideoEncoderFactory` ラッパー。
 final class WebrtcObjcRTCVideoEncoderFactory extends Opaque {}
@@ -292,40 +286,8 @@ final class WebrtcRtpEncodingParametersVector extends Opaque {}
 final class SoraObserverBridge extends Opaque {}
 
 // ---------------------------------------------------------------------------
-// Simulcast 関連関数シグネチャ typedef
+// VideoEncoderFactory 関連関数シグネチャ typedef
 // ---------------------------------------------------------------------------
-
-// native callback: サポートする `SdpVideoFormat` 一覧を返す。
-typedef VideoEncoderFactoryCbsGetSupportedFormatsNativeFn =
-    Pointer<WebrtcSdpVideoFormatVector> Function(Pointer<Void> userData);
-
-// Dart 側で同シグネチャを扱うための型。
-typedef VideoEncoderFactoryCbsGetSupportedFormatsDartFn =
-    Pointer<WebrtcSdpVideoFormatVector> Function(Pointer<Void> userData);
-
-// native callback: 指定 format 用 encoder を生成する。
-typedef VideoEncoderFactoryCbsCreateNativeFn =
-    Pointer<WebrtcVideoEncoderUnique> Function(
-      Pointer<WebrtcEnvironment> env,
-      Pointer<WebrtcSdpVideoFormat> format,
-      Pointer<Void> userData,
-    );
-
-// Dart 側で同シグネチャを扱うための型。
-typedef VideoEncoderFactoryCbsCreateDartFn =
-    Pointer<WebrtcVideoEncoderUnique> Function(
-      Pointer<WebrtcEnvironment> env,
-      Pointer<WebrtcSdpVideoFormat> format,
-      Pointer<Void> userData,
-    );
-
-// native callback: factory 破棄時に userData を片付ける。
-typedef VideoEncoderFactoryCbsOnDestroyNativeFn =
-    Void Function(Pointer<Void> userData);
-
-// Dart 側で同シグネチャを扱うための型。
-typedef VideoEncoderFactoryCbsOnDestroyDartFn =
-    void Function(Pointer<Void> userData);
 
 // unique factory から raw factory を取り出す getter。
 typedef VideoEncoderFactoryUniqueGetNativeFn =
@@ -347,20 +309,6 @@ typedef VideoEncoderFactoryUniqueDeleteNativeFn =
 typedef VideoEncoderFactoryUniqueDeleteDartFn =
     void Function(Pointer<WebrtcVideoEncoderFactoryUnique>);
 
-// callback ベースの custom video encoder factory を生成する。
-typedef VideoEncoderFactoryNewNativeFn =
-    Pointer<WebrtcVideoEncoderFactoryUnique> Function(
-      Pointer<VideoEncoderFactoryCbs>,
-      Pointer<Void>,
-    );
-
-// Dart 側で同シグネチャを扱うための型。
-typedef VideoEncoderFactoryNewDartFn =
-    Pointer<WebrtcVideoEncoderFactoryUnique> Function(
-      Pointer<VideoEncoderFactoryCbs>,
-      Pointer<Void>,
-    );
-
 // raw video encoder factory から対応 format 一覧を取得する。
 typedef VideoEncoderFactoryGetSupportedFormatsNativeFn =
     Pointer<WebrtcSdpVideoFormatVector> Function(
@@ -372,6 +320,30 @@ typedef VideoEncoderFactoryGetSupportedFormatsDartFn =
     Pointer<WebrtcSdpVideoFormatVector> Function(
       Pointer<WebrtcVideoEncoderFactory>,
     );
+
+// raw video encoder factory から encoder を生成する。
+typedef VideoEncoderFactoryCreateNativeFn =
+    Pointer<WebrtcVideoEncoderUnique> Function(
+      Pointer<WebrtcVideoEncoderFactory>,
+      Pointer<WebrtcEnvironment>,
+      Pointer<WebrtcSdpVideoFormat>,
+    );
+
+// Dart 側で同シグネチャを扱うための型。
+typedef VideoEncoderFactoryCreateDartFn =
+    Pointer<WebrtcVideoEncoderUnique> Function(
+      Pointer<WebrtcVideoEncoderFactory>,
+      Pointer<WebrtcEnvironment>,
+      Pointer<WebrtcSdpVideoFormat>,
+    );
+
+// unique encoder の delete 関数。
+typedef VideoEncoderUniqueDeleteNativeFn =
+    Void Function(Pointer<WebrtcVideoEncoderUnique>);
+
+// Dart 側で同シグネチャを扱うための型。
+typedef VideoEncoderUniqueDeleteDartFn =
+    void Function(Pointer<WebrtcVideoEncoderUnique>);
 
 // unique video decoder factory から raw factory を取り出す。
 typedef VideoDecoderFactoryUniqueGetNativeFn =
@@ -428,12 +400,50 @@ typedef SdpVideoFormatVectorGetDartFn =
     );
 
 // SdpVideoFormat の name を取得する。
+// 戻り値は SdpVideoFormat が保持する std::string への借用ポインタであり、
+// 文字列本体は std_string_c_str で取得する。SdpVideoFormat の生存期間を
+// 超えて保持しない。
 typedef SdpVideoFormatGetNameNativeFn =
-    Pointer<Char> Function(Pointer<WebrtcSdpVideoFormat>);
+    Pointer<StdString> Function(Pointer<WebrtcSdpVideoFormat>);
 
 // Dart 側で同シグネチャを扱うための型。
 typedef SdpVideoFormatGetNameDartFn =
-    Pointer<Char> Function(Pointer<WebrtcSdpVideoFormat>);
+    Pointer<StdString> Function(Pointer<WebrtcSdpVideoFormat>);
+
+// SdpVideoFormat を生成する。name_len は UTF-8 のバイト長。
+typedef SdpVideoFormatNewNativeFn =
+    Pointer<WebrtcSdpVideoFormatUnique> Function(Pointer<Char>, Size);
+
+// Dart 側で同シグネチャを扱うための型。
+typedef SdpVideoFormatNewDartFn =
+    Pointer<WebrtcSdpVideoFormatUnique> Function(Pointer<Char>, int);
+
+// unique 所有ポインタから raw SdpVideoFormat を取り出す。
+typedef SdpVideoFormatUniqueGetNativeFn =
+    Pointer<WebrtcSdpVideoFormat> Function(Pointer<WebrtcSdpVideoFormatUnique>);
+
+// Dart 側で同シグネチャを扱うための型。
+typedef SdpVideoFormatUniqueGetDartFn =
+    Pointer<WebrtcSdpVideoFormat> Function(Pointer<WebrtcSdpVideoFormatUnique>);
+
+// 2 つの SdpVideoFormat が等しいか返す。
+typedef SdpVideoFormatIsEqualNativeFn =
+    Int32 Function(
+      Pointer<WebrtcSdpVideoFormat>,
+      Pointer<WebrtcSdpVideoFormat>,
+    );
+
+// Dart 側で同シグネチャを扱うための型。
+typedef SdpVideoFormatIsEqualDartFn =
+    int Function(Pointer<WebrtcSdpVideoFormat>, Pointer<WebrtcSdpVideoFormat>);
+
+// SdpVideoFormat の unique 所有ポインタを破棄する。
+typedef SdpVideoFormatUniqueDeleteNativeFn =
+    Void Function(Pointer<WebrtcSdpVideoFormatUnique>);
+
+// Dart 側で同シグネチャを扱うための型。
+typedef SdpVideoFormatUniqueDeleteDartFn =
+    void Function(Pointer<WebrtcSdpVideoFormatUnique>);
 
 // SdpVideoFormat vector を解放する。
 typedef SdpVideoFormatVectorDeleteNativeFn =
@@ -442,56 +452,6 @@ typedef SdpVideoFormatVectorDeleteNativeFn =
 // Dart 側で同シグネチャを扱うための型。
 typedef SdpVideoFormatVectorDeleteDartFn =
     void Function(Pointer<WebrtcSdpVideoFormatVector>);
-
-// simulcast encoder adapter を生成する。
-typedef SimulcastEncoderAdapterNewNativeFn =
-    Pointer<WebrtcSimulcastEncoderAdapterUnique> Function(
-      Pointer<WebrtcEnvironment>,
-      Pointer<WebrtcVideoEncoderFactory>,
-      Pointer<WebrtcVideoEncoderFactory>,
-      Pointer<WebrtcSdpVideoFormat>,
-    );
-
-// Dart 側で同シグネチャを扱うための型。
-typedef SimulcastEncoderAdapterNewDartFn =
-    Pointer<WebrtcSimulcastEncoderAdapterUnique> Function(
-      Pointer<WebrtcEnvironment>,
-      Pointer<WebrtcVideoEncoderFactory>,
-      Pointer<WebrtcVideoEncoderFactory>,
-      Pointer<WebrtcSdpVideoFormat>,
-    );
-
-// unique adapter から raw adapter を取り出す。
-typedef SimulcastEncoderAdapterUniqueGetNativeFn =
-    Pointer<WebrtcSimulcastEncoderAdapter> Function(
-      Pointer<WebrtcSimulcastEncoderAdapterUnique>,
-    );
-
-// Dart 側で同シグネチャを扱うための型。
-typedef SimulcastEncoderAdapterUniqueGetDartFn =
-    Pointer<WebrtcSimulcastEncoderAdapter> Function(
-      Pointer<WebrtcSimulcastEncoderAdapterUnique>,
-    );
-
-// unique adapter を破棄する。
-typedef SimulcastEncoderAdapterUniqueDeleteNativeFn =
-    Void Function(Pointer<WebrtcSimulcastEncoderAdapterUnique>);
-
-// Dart 側で同シグネチャを扱うための型。
-typedef SimulcastEncoderAdapterUniqueDeleteDartFn =
-    void Function(Pointer<WebrtcSimulcastEncoderAdapterUnique>);
-
-// adapter を `VideoEncoder` として見える型へ cast する。
-typedef SimulcastEncoderAdapterCastToVideoEncoderNativeFn =
-    Pointer<WebrtcVideoEncoder> Function(
-      Pointer<WebrtcSimulcastEncoderAdapter>,
-    );
-
-// Dart 側で同シグネチャを扱うための型。
-typedef SimulcastEncoderAdapterCastToVideoEncoderDartFn =
-    Pointer<WebrtcVideoEncoder> Function(
-      Pointer<WebrtcSimulcastEncoderAdapter>,
-    );
 
 // ---------------------------------------------------------------------------
 // コールバック構造体
@@ -700,21 +660,6 @@ final class RTCStatsCollectorCallbackCbs extends Struct {
 
   // M160 で追加された callback で、callback オブジェクトの破棄時に必ず呼ばれる。
   external Pointer<NativeFunction<Void Function(Pointer<Void> userData)>>
-  onDestroy;
-}
-
-// callback ベース custom `VideoEncoderFactory` の vtable。
-//
-// Dart から native `VideoEncoderFactory` を実装するときの入口になる。
-final class VideoEncoderFactoryCbs extends Struct {
-  external Pointer<
-    NativeFunction<VideoEncoderFactoryCbsGetSupportedFormatsNativeFn>
-  >
-  getSupportedFormats;
-
-  external Pointer<NativeFunction<VideoEncoderFactoryCbsCreateNativeFn>> create;
-
-  external Pointer<NativeFunction<VideoEncoderFactoryCbsOnDestroyNativeFn>>
   onDestroy;
 }
 
@@ -1038,7 +983,7 @@ class LibWebrtcC {
       >('webrtc_AudioDecoderFactory_Release');
 
   // --- VideoCodecTypeFactory ---
-  // builtin / ObjC / JNI / custom callback ベースを含む video codec factory API。
+  // builtin / ObjC / JNI ベースを含む video codec factory API。
 
   late final createBuiltinVideoEncoderFactory = _lib
       .lookupFunction<
@@ -1051,80 +996,30 @@ class LibWebrtcC {
         VideoEncoderFactoryUniqueGetNativeFn,
         VideoEncoderFactoryUniqueGetDartFn
       >('webrtc_VideoEncoderFactory_unique_get');
-  late final videoEncoderFactoryUniqueGetPtr = _lib
-      .lookup<NativeFunction<VideoEncoderFactoryUniqueGetNativeFn>>(
-        'webrtc_VideoEncoderFactory_unique_get',
-      );
-
-  late final videoEncoderFactoryUniqueDelete = _lib
-      .lookupFunction<
-        VideoEncoderFactoryUniqueDeleteNativeFn,
-        VideoEncoderFactoryUniqueDeleteDartFn
-      >('webrtc_VideoEncoderFactory_unique_delete');
-  late final videoEncoderFactoryUniqueDeletePtr = _lib
-      .lookup<NativeFunction<VideoEncoderFactoryUniqueDeleteNativeFn>>(
-        'webrtc_VideoEncoderFactory_unique_delete',
-      );
-
-  late final videoEncoderFactoryNew = _lib
-      .lookupFunction<
-        VideoEncoderFactoryNewNativeFn,
-        VideoEncoderFactoryNewDartFn
-      >('webrtc_VideoEncoderFactory_new');
-  late final videoEncoderFactoryNewPtr = _lib
-      .lookup<NativeFunction<VideoEncoderFactoryNewNativeFn>>(
-        'webrtc_VideoEncoderFactory_new',
-      );
 
   late final videoEncoderFactoryGetSupportedFormats = _lib
       .lookupFunction<
         VideoEncoderFactoryGetSupportedFormatsNativeFn,
         VideoEncoderFactoryGetSupportedFormatsDartFn
       >('webrtc_VideoEncoderFactory_GetSupportedFormats');
-  late final videoEncoderFactoryGetSupportedFormatsPtr = _lib
-      .lookup<NativeFunction<VideoEncoderFactoryGetSupportedFormatsNativeFn>>(
-        'webrtc_VideoEncoderFactory_GetSupportedFormats',
-      );
 
-  late final simulcastEncoderAdapterNew = _lib
+  late final videoEncoderFactoryCreate = _lib
       .lookupFunction<
-        SimulcastEncoderAdapterNewNativeFn,
-        SimulcastEncoderAdapterNewDartFn
-      >('webrtc_SimulcastEncoderAdapter_new');
-  late final simulcastEncoderAdapterNewPtr = _lib
-      .lookup<NativeFunction<SimulcastEncoderAdapterNewNativeFn>>(
-        'webrtc_SimulcastEncoderAdapter_new',
-      );
+        VideoEncoderFactoryCreateNativeFn,
+        VideoEncoderFactoryCreateDartFn
+      >('webrtc_VideoEncoderFactory_Create');
 
-  late final simulcastEncoderAdapterUniqueGet = _lib
+  late final videoEncoderFactoryUniqueDelete = _lib
       .lookupFunction<
-        SimulcastEncoderAdapterUniqueGetNativeFn,
-        SimulcastEncoderAdapterUniqueGetDartFn
-      >('webrtc_SimulcastEncoderAdapter_unique_get');
-  late final simulcastEncoderAdapterUniqueGetPtr = _lib
-      .lookup<NativeFunction<SimulcastEncoderAdapterUniqueGetNativeFn>>(
-        'webrtc_SimulcastEncoderAdapter_unique_get',
-      );
+        VideoEncoderFactoryUniqueDeleteNativeFn,
+        VideoEncoderFactoryUniqueDeleteDartFn
+      >('webrtc_VideoEncoderFactory_unique_delete');
 
-  late final simulcastEncoderAdapterUniqueDelete = _lib
+  late final videoEncoderUniqueDelete = _lib
       .lookupFunction<
-        SimulcastEncoderAdapterUniqueDeleteNativeFn,
-        SimulcastEncoderAdapterUniqueDeleteDartFn
-      >('webrtc_SimulcastEncoderAdapter_unique_delete');
-  late final simulcastEncoderAdapterUniqueDeletePtr = _lib
-      .lookup<NativeFunction<SimulcastEncoderAdapterUniqueDeleteNativeFn>>(
-        'webrtc_SimulcastEncoderAdapter_unique_delete',
-      );
-
-  late final simulcastEncoderAdapterCastToVideoEncoder = _lib
-      .lookupFunction<
-        SimulcastEncoderAdapterCastToVideoEncoderNativeFn,
-        SimulcastEncoderAdapterCastToVideoEncoderDartFn
-      >('webrtc_SimulcastEncoderAdapter_cast_to_webrtc_VideoEncoder');
-  late final simulcastEncoderAdapterCastToVideoEncoderPtr = _lib
-      .lookup<
-        NativeFunction<SimulcastEncoderAdapterCastToVideoEncoderNativeFn>
-      >('webrtc_SimulcastEncoderAdapter_cast_to_webrtc_VideoEncoder');
+        VideoEncoderUniqueDeleteNativeFn,
+        VideoEncoderUniqueDeleteDartFn
+      >('webrtc_VideoEncoder_unique_delete');
 
   late final createBuiltinVideoDecoderFactory = _lib
       .lookupFunction<
@@ -1181,70 +1076,67 @@ class LibWebrtcC {
         VideoDecoderFactoryUniqueGetNativeFn,
         VideoDecoderFactoryUniqueGetDartFn
       >('webrtc_VideoDecoderFactory_unique_get');
-  late final videoDecoderFactoryUniqueGetPtr = _lib
-      .lookup<NativeFunction<VideoDecoderFactoryUniqueGetNativeFn>>(
-        'webrtc_VideoDecoderFactory_unique_get',
-      );
 
   late final videoDecoderFactoryUniqueDelete = _lib
       .lookupFunction<
         VideoDecoderFactoryUniqueDeleteNativeFn,
         VideoDecoderFactoryUniqueDeleteDartFn
       >('webrtc_VideoDecoderFactory_unique_delete');
-  late final videoDecoderFactoryUniqueDeletePtr = _lib
-      .lookup<NativeFunction<VideoDecoderFactoryUniqueDeleteNativeFn>>(
-        'webrtc_VideoDecoderFactory_unique_delete',
-      );
 
   late final videoDecoderFactoryGetSupportedFormats = _lib
       .lookupFunction<
         VideoDecoderFactoryGetSupportedFormatsNativeFn,
         VideoDecoderFactoryGetSupportedFormatsDartFn
       >('webrtc_VideoDecoderFactory_GetSupportedFormats');
-  late final videoDecoderFactoryGetSupportedFormatsPtr = _lib
-      .lookup<NativeFunction<VideoDecoderFactoryGetSupportedFormatsNativeFn>>(
-        'webrtc_VideoDecoderFactory_GetSupportedFormats',
-      );
 
   late final sdpVideoFormatVectorSize = _lib
       .lookupFunction<
         SdpVideoFormatVectorSizeNativeFn,
         SdpVideoFormatVectorSizeDartFn
       >('webrtc_SdpVideoFormat_vector_size');
-  late final sdpVideoFormatVectorSizePtr = _lib
-      .lookup<NativeFunction<SdpVideoFormatVectorSizeNativeFn>>(
-        'webrtc_SdpVideoFormat_vector_size',
-      );
 
   late final sdpVideoFormatVectorGet = _lib
       .lookupFunction<
         SdpVideoFormatVectorGetNativeFn,
         SdpVideoFormatVectorGetDartFn
       >('webrtc_SdpVideoFormat_vector_get');
-  late final sdpVideoFormatVectorGetPtr = _lib
-      .lookup<NativeFunction<SdpVideoFormatVectorGetNativeFn>>(
-        'webrtc_SdpVideoFormat_vector_get',
-      );
 
   late final sdpVideoFormatGetName = _lib
       .lookupFunction<
         SdpVideoFormatGetNameNativeFn,
         SdpVideoFormatGetNameDartFn
       >('webrtc_SdpVideoFormat_get_name');
-  late final sdpVideoFormatGetNamePtr = _lib
-      .lookup<NativeFunction<SdpVideoFormatGetNameNativeFn>>(
-        'webrtc_SdpVideoFormat_get_name',
-      );
 
   late final sdpVideoFormatVectorDelete = _lib
       .lookupFunction<
         SdpVideoFormatVectorDeleteNativeFn,
         SdpVideoFormatVectorDeleteDartFn
       >('webrtc_SdpVideoFormat_vector_delete');
-  late final sdpVideoFormatVectorDeletePtr = _lib
-      .lookup<NativeFunction<SdpVideoFormatVectorDeleteNativeFn>>(
-        'webrtc_SdpVideoFormat_vector_delete',
+
+  // 以下の SdpVideoFormat 生成・比較 API は、主にテストで adapter の生成と
+  // 形式の完全一致を検証するために使う。
+  late final sdpVideoFormatNew = _lib
+      .lookupFunction<SdpVideoFormatNewNativeFn, SdpVideoFormatNewDartFn>(
+        'webrtc_SdpVideoFormat_new',
       );
+
+  late final sdpVideoFormatUniqueGet = _lib
+      .lookupFunction<
+        SdpVideoFormatUniqueGetNativeFn,
+        SdpVideoFormatUniqueGetDartFn
+      >('webrtc_SdpVideoFormat_unique_get');
+
+  late final sdpVideoFormatUniqueDelete = _lib
+      .lookupFunction<
+        SdpVideoFormatUniqueDeleteNativeFn,
+        SdpVideoFormatUniqueDeleteDartFn
+      >('webrtc_SdpVideoFormat_unique_delete');
+
+  late final sdpVideoFormatIsEqual = _lib
+      .lookupFunction<
+        SdpVideoFormatIsEqualNativeFn,
+        SdpVideoFormatIsEqualDartFn
+      >('webrtc_SdpVideoFormat_is_equal');
 
   late final jniAttachCurrentThreadIfNeeded = _lib
       .lookupFunction<
@@ -3234,6 +3126,20 @@ class LibWebrtcC {
         Void Function(Pointer<SoraVideoFrameUnique>),
         void Function(Pointer<SoraVideoFrameUnique>)
       >('sora_video_frame_unique_delete');
+
+  // --- SimulcastVideoEncoderFactory ---
+  // inner の VideoEncoderFactory を所有する、simulcast 対応の
+  // VideoEncoderFactory を生成する。
+
+  late final soraSimulcastVideoEncoderFactoryCreate = _bridgeLib
+      .lookupFunction<
+        Pointer<WebrtcVideoEncoderFactoryUnique> Function(
+          Pointer<WebrtcVideoEncoderFactoryUnique>,
+        ),
+        Pointer<WebrtcVideoEncoderFactoryUnique> Function(
+          Pointer<WebrtcVideoEncoderFactoryUnique>,
+        )
+      >('sora_simulcast_video_encoder_factory_create');
 
   // --- RTCStatsReport ---
   // `RTCStatsReport` を JSON 化して Dart へ返す API。

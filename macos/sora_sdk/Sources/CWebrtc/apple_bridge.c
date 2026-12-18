@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <webrtc_c/media/engine/simulcast_encoder_adapter.h>
 #include "CWebrtc/CWebrtc.h"
 
 /* ===========================================================================
@@ -74,6 +75,99 @@ sora_video_frame_unique_get(struct webrtc_VideoFrame_unique* frame) {
 __attribute__((visibility("default"))) void sora_video_frame_unique_delete(
     struct webrtc_VideoFrame_unique* frame) {
   webrtc_VideoFrame_unique_delete(frame);
+}
+
+// simulcast 対応の VideoEncoderFactory を作る。
+//
+// Dart の NativeCallable.isolateGroupBound は Dart 3.14 では、
+// --experimental-shared-data を渡さないと実行時に abort する。
+// WebRTC スレッドから同期的に戻り値を返す必要がある callback を
+// Dart 側に置かず、C ブリッジ内で SimulcastEncoderAdapter を挟む。
+// callback 構造体は全 factory で共有する定数として保持する。
+// user_data には inner factory の unique ハンドルをそのまま渡す。
+static struct webrtc_SdpVideoFormat_vector*
+sora_simulcast_video_encoder_factory_get_supported_formats(void* user_data) {
+  if (user_data == NULL) {
+    return NULL;
+  }
+  struct webrtc_VideoEncoderFactory_unique* inner_unique =
+      (struct webrtc_VideoEncoderFactory_unique*)user_data;
+  struct webrtc_VideoEncoderFactory* inner =
+      webrtc_VideoEncoderFactory_unique_get(inner_unique);
+  if (inner == NULL) {
+    return NULL;
+  }
+  return webrtc_VideoEncoderFactory_GetSupportedFormats(inner);
+}
+
+static struct webrtc_VideoEncoder_unique*
+sora_simulcast_video_encoder_factory_create_encoder(
+    const struct webrtc_Environment* env,
+    const struct webrtc_SdpVideoFormat* format,
+    void* user_data) {
+  if (user_data == NULL || env == NULL || format == NULL) {
+    return NULL;
+  }
+  struct webrtc_VideoEncoderFactory_unique* inner_unique =
+      (struct webrtc_VideoEncoderFactory_unique*)user_data;
+  struct webrtc_VideoEncoderFactory* inner =
+      webrtc_VideoEncoderFactory_unique_get(inner_unique);
+  if (inner == NULL) {
+    return NULL;
+  }
+
+  struct webrtc_SimulcastEncoderAdapter_unique* adapter =
+      webrtc_SimulcastEncoderAdapter_new(env, inner, NULL, format);
+  if (adapter == NULL) {
+    return NULL;
+  }
+  struct webrtc_SimulcastEncoderAdapter* adapter_raw =
+      webrtc_SimulcastEncoderAdapter_unique_get(adapter);
+  if (adapter_raw == NULL) {
+    webrtc_SimulcastEncoderAdapter_unique_delete(adapter);
+    return NULL;
+  }
+  struct webrtc_VideoEncoder* encoder =
+      webrtc_SimulcastEncoderAdapter_cast_to_webrtc_VideoEncoder(adapter_raw);
+  if (encoder == NULL) {
+    webrtc_SimulcastEncoderAdapter_unique_delete(adapter);
+    return NULL;
+  }
+
+  // libwebrtc-c 0.160.0 では webrtc_SimulcastEncoderAdapter_unique は
+  // adapter の生ポインタの別名であり、adapter を webrtc_VideoEncoder に
+  // 変換したポインタをそのまま webrtc_VideoEncoder_unique として返せる。
+  // 受け取った側が webrtc_VideoEncoder_unique_delete で破棄する。成功後に
+  // webrtc_SimulcastEncoderAdapter_unique_delete を呼んではならない。
+  return (struct webrtc_VideoEncoder_unique*)encoder;
+}
+
+static void sora_simulcast_video_encoder_factory_on_destroy(void* user_data) {
+  if (user_data == NULL) {
+    return;
+  }
+  webrtc_VideoEncoderFactory_unique_delete(
+      (struct webrtc_VideoEncoderFactory_unique*)user_data);
+}
+
+static const struct webrtc_VideoEncoderFactory_cbs
+    sora_simulcast_video_encoder_factory_cbs = {
+        sora_simulcast_video_encoder_factory_get_supported_formats,
+        sora_simulcast_video_encoder_factory_create_encoder,
+        sora_simulcast_video_encoder_factory_on_destroy,
+};
+
+// inner の VideoEncoderFactory を所有する、simulcast 対応の
+// VideoEncoderFactory を生成する。失敗時は inner を解放せず、
+// 呼び出し側が破棄する。
+__attribute__((visibility("default"))) struct webrtc_VideoEncoderFactory_unique*
+sora_simulcast_video_encoder_factory_create(
+    struct webrtc_VideoEncoderFactory_unique* inner) {
+  if (inner == NULL) {
+    return NULL;
+  }
+  return webrtc_VideoEncoderFactory_new(
+      &sora_simulcast_video_encoder_factory_cbs, inner);
 }
 
 /// I420 バッファを指定角度だけ回転させた新規バッファを返す。

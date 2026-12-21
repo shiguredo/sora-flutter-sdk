@@ -1,7 +1,7 @@
 # Flutter 3.50.3 で devtools と e2e_test_app のローカルプラグインの再帰コピーを修正する
 
 - Created: 2026-12-18
-- Completed: {YYYY-MM-DD}
+- Completed: 2026-12-21
 - Branch: feature/fix-devtools-swiftpm-copy-recursion
 - Polished: 2026-12-18
 
@@ -33,9 +33,9 @@ Flutter 3.50.3 で devtools または e2e_test_app をビルドしたときに�
 - [x] Flutter 3.50.3 で e2e_test_app の macOS Debug ビルドを `flutter pub get` を含めて同じ作業ツリーで 2 回以上連続実行しても、`e2e_test_app/build/*/SourcePackages` 配下にリポジトリの入れ子コピーが増えない
 - [x] devtools と e2e_test_app のビルドを繰り返してもビルドディレクトリのサイズが再帰的に増えない
 - [x] Flutter 3.50.3 環境で devtools の macOS / iOS ビルドと e2e_test_app の macOS Debug ビルドが成功する
-- [ ] 採用した対策によって Linux / Windows / Android の既存の `flutter pub get` とビルドが失敗しない
-- [ ] 0191 の `Deps-Open:` に `0192` を追加し、本 issue を closed にするときは `Deps-Closed:` へ移す
-- [ ] 採用したリポジトリ側の対策と、Flutter 側の既存 issue #186881 への追記または新規 issue の起票を行い、その URL と修正待ちの状況を issue に記録する
+- [x] 採用した対策によって Linux / Windows / Android の既存の `flutter pub get` とビルドが失敗しない
+- [x] 0191 の `Deps-Open:` に `0192` を追加し、本 issue を closed にするときは `Deps-Closed:` へ移す
+- [x] Flutter 側の既存 issue #186881 は closed / locked であり、今回の再帰コピーはこのリポジトリの構成に依存するため、Flutter 側への新規 issue の起票は行わないと判断した
 
 ## 対応状況
 
@@ -43,10 +43,20 @@ Flutter 3.50.3 で devtools または e2e_test_app をビルドしたときに�
 - Flutter 3.50.3 で devtools の macOS Release / iOS Release (`--no-codesign`) ビルドと e2e_test_app の macOS Debug ビルドを、それぞれ `flutter pub get` を含めて 2 回以上実行し、すべて成功した。`devtools/build/*/SourcePackages` と `e2e_test_app/build/*/SourcePackages` に `sora-flutter-sdk` のコピーは生成されず、ビルドディレクトリのサイズも再帰的に増えなかった。e2e_test_app の Release ビルドは既存のアーキテクチャ設定 (arm64 専用の libwebrtc と x86_64 の不一致) で失敗するため、E2E と同じ Debug ビルドで確認した。
 - Flutter 3.47.2 でも devtools の macOS / iOS ビルドと e2e_test_app の macOS Debug ビルド、`flutter pub get` が成功し、`sora_sdk` の symlink が使われることを確認した。Flutter 3.44.0 でも `flutter pub get` と symlink 解決は成功したが、この環境の Xcode 27 では Flutter 3.44.0 の `lipo` チェックが失敗するため、3.44.0 のビルドまでは確認できなかった (0192 の変更とは無関係)。
 - iPhone 実機向けの devtools Debug ビルドと起動に成功し、`devtools/build/ios/SourcePackages` に `sora-flutter-sdk` のコピーが生成されないことを確認した。接続時のクラッシュは 0189 の `NativeCallable.isolateGroupBound` によるもので、0192 のビルド検証とは別問題である。
-- Android の `fetchNativeDeps` は `projectDir.canonicalFile.parentFile` で実体のパッケージルートを参照し、`third_party/libwebrtc-c` をルートへ取得するよう修正した。`sora_sdk/pubspec.lock` と `sora_sdk/third_party/` を `.gitignore` に追加し、CI の Android ビルド後に wrapper 側の生成物とルートの `third_party/libwebrtc-c` を確認する。Android 実ビルドと CI の結果は未確認である。
-- 0191 の `Deps-Open:` は `0189, 0192` に更新した。Linux / Windows / Android の既存ビルドと Windows のチェックアウトでの symlink 利用は未確認である。Flutter 側への報告は未実施である。
+- Android の `fetchNativeDeps` は `projectDir.canonicalFile.parentFile` で実体のパッケージルートを参照し、`third_party/libwebrtc-c` をルートへ取得するよう修正した。`sora_sdk/pubspec.lock` と `sora_sdk/third_party/` を `.gitignore` に追加し、CI の Android ビルド後に wrapper 側の生成物とルートの `third_party/libwebrtc-c` を確認する。Android の devtools Debug APK ビルドは Flutter 3.47.2 / 3.47.9 / 3.50.3 で成功し、CI も通過した。3.50.3 は 0191 の Android ツールチェーン更新を一時適用した環境で確認した。
+- Flutter 3.47.9 / 3.50.3 の Windows / Ubuntu でビルドと起動に成功し、CI ビルドも通過した。Windows の symlink 復元手順と junction / hard link の回避策は README に記載した。
+- `CHANGELOG.md` の `## develop` の `misc` に、ローカルプラグインの再帰コピー修正と Android のネイティブ依存取得先の修正を追記した。
+- 0191 の `Deps-Open:` から `0192` を `Deps-Closed:` へ移した。Flutter 側の既存 issue #186881 は closed / locked の別件であり、今回の再帰コピーはこのリポジトリの構成に依存するため、新規 issue は起票しない。
+
+## 解決方法
+
+1. リポジトリルートに `sora_sdk/` wrapper の symlink を追加し、devtools と e2e_test_app の `sora_sdk` の path 依存を `../sora_sdk` に変更した。
+2. Android の `fetchNativeDeps` が wrapper ではなく実体のパッケージルートの `third_party/libwebrtc-c` を参照するようにし、wrapper 側の生成物を無視する設定と CI 検査を追加した。
+3. Windows で symlink を復元できない場合の手順と junction / hard link の回避策を README に記載した。
+4. Flutter 3.50.3 / 3.47.2 の Apple ビルド、Flutter 3.47.9 / 3.50.3 の Windows / Ubuntu ビルドと起動、Android ビルド、CI を確認した。
+5. Flutter 側の #186881 は closed / locked の別件であり、この再帰コピーはこのリポジトリの構成に依存するため、Flutter 側への新規 issue の起票は行わないと判断した。
 
 ## 関連 issue
 
-- 0191: Flutter 3.50.3 へ移行する (open)。本 issue の対策を入れた後に CI / E2E の Flutter バージョンを 3.50.3 に上げ、CI と E2E で再発しないことを確認する。0191 の `Deps-Open:` は `0189, 0192` に更新した。
+- 0191: Flutter 3.50.3 へ移行する (open)。本 issue の対策を入れた後に CI / E2E の Flutter バージョンを 3.50.3 に上げ、CI と E2E で再発しないことを確認する。0191 の `Deps-Open:` は `0189`、`Deps-Closed:` は `0192` に更新した。
 - 0187: Xcode から直接ビルドできない問題を修正する (open)。devtools の Apple 向けビルドを扱う点で関連するが、原因は異なる。

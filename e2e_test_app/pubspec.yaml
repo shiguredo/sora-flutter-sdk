@@ -27,7 +27,7 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   sora_sdk:
-    path: ..
+    path: ../sora_sdk
 
 dev_dependencies:
   flutter_test:

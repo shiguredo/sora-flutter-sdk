@@ -277,6 +277,20 @@ jobs:
           # ここでは package test の後に Android build 成立性を確認する。
           flutter build apk --debug --no-pub
 
+      - name: Check Android native dependency paths
+        run: |
+          set -euo pipefail
+
+          if [[ -e sora_sdk/pubspec.lock || -d sora_sdk/.dart_tool || -e sora_sdk/third_party ]]; then
+            echo "Unexpected artifacts were generated under sora_sdk/." >&2
+            exit 1
+          fi
+
+          if [[ ! -d third_party/libwebrtc-c ]]; then
+            echo "third_party/libwebrtc-c was not populated at the repository root." >&2
+            exit 1
+          fi
+
       - name: Upload devtools Android artifact
         uses: actions/upload-artifact@v7
         with:

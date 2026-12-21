@@ -5,9 +5,10 @@ plugins {
 group 'jp.shiguredo.sora_sdk'
 version '1.0-SNAPSHOT'
 
-def libwebrtcCDir = file("${projectDir}/../third_party/libwebrtc-c")
+// Flutter はプラグインの symlink パスを projectDir に渡すため、実体のパッケージルートへ解決する。
+def packageRootDir = projectDir.canonicalFile.parentFile
+def libwebrtcCDir = file("${packageRootDir}/third_party/libwebrtc-c")
 def libwebrtcCBuildDir = file("${libwebrtcCDir}/build-android_arm64")
-def packageRootDir = file("${projectDir}/..")
 def soraHwasanEnabled = project.findProperty('sora.hwasan') == 'true'
 def soraUbsanEnabled = project.findProperty('sora.ubsan') == 'true'
 

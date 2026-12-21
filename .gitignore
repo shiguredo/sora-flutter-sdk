@@ -74,6 +74,10 @@ app.*.map.json
 # Local libwebrtc-c symlink
 sora_sdk/third_party/libwebrtc-c
 
+# wrapper 側のビルド生成物
+sora_sdk/pubspec.lock
+sora_sdk/third_party/
+
 
 # Agents
 .codex/

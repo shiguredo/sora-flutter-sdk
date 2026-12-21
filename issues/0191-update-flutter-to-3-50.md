@@ -4,7 +4,7 @@
 - Completed: {YYYY-MM-DD}
 - Branch: feature/update-flutter-to-3-50
 - Polished: 2026-12-16
-- Deps-Open: 0189
+- Deps-Open: 0189, 0192
 
 ## 目的
 

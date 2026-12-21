@@ -4,6 +4,9 @@ devtools/
 # E2E テスト用アプリ
 e2e_test_app/
 
+# ローカルプラグイン参照用のパッケージビュー
+sora_sdk/
+
 # issue 管理ファイル
 issues/
 

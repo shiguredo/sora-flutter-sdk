@@ -8,6 +8,7 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    - sora_sdk/**
   language:
     strict-casts: true
     strict-inference: true

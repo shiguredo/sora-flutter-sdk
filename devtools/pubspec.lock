@@ -280,7 +280,7 @@ packages:
   sora_sdk:
     dependency: "direct main"
     description:
-      path: ".."
+      path: "../sora_sdk"
       relative: true
     source: path
     version: "2026.2.0"

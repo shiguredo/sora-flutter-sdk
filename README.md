@@ -78,6 +78,34 @@ flutter pub add sora_sdk
 `integration_test` を利用した E2E テストを実行できます。
 詳細は [e2e_test_app/README.md](https://github.com/shiguredo/sora-flutter-sdk/blob/develop/e2e_test_app/README.md) を参照してください。
 
+## Windows での利用と開発
+
+### Windows アプリに組み込む場合
+
+Windows アプリに `sora_sdk` を組み込む場合は、`flutter pub add sora_sdk` で配布パッケージを利用する。
+配布パッケージにはこのリポジトリの開発用の `sora_sdk/` wrapper が含まれないため、symlink や junction の設定は不要である。
+
+### このリポジトリを Windows で開発する場合
+
+このリポジトリの `devtools` や `e2e_test_app` を Windows でローカルビルドする場合は、リポジトリルートの `sora_sdk/` wrapper が必要になる。Git for Windows が symlink を復元しない設定 (`core.symlinks=false`) では、`sora_sdk/pubspec.yaml` が中身 `../pubspec.yaml` の通常ファイルとしてチェックアウトされ、`flutter pub get` が失敗する。
+
+Windows の開発者モードを有効にするか管理者権限のターミナルで、リポジトリルートから次を実行して symlink を復元する。
+
+```powershell
+git config core.symlinks true
+Remove-Item -Recurse -Force .\sora_sdk
+git checkout -- .\sora_sdk
+Get-Item .\sora_sdk\pubspec.yaml | Format-List LinkType,Target
+```
+
+`LinkType` が `SymbolicLink`、`Target` が `..\pubspec.yaml` になっていれば正しい。
+
+#### symlink を作成できない場合の回避策
+
+symlink を作成できない環境では、`sora_sdk` 配下のディレクトリ名の通常ファイルをそれぞれルートの対応ディレクトリへの junction に、`sora_sdk/pubspec.yaml` をルートの `pubspec.yaml` への hard link に置き換える回避策がある。
+
+この方法は正規の手順ではなく、Git の作業ツリー上で `sora_sdk` が変更された状態になる。変更をコミットせず、可能な限り symlink を復元する手順を使うこと。
+
 ## 優先実装
 
 優先実装とは Sora のライセンスを契約頂いているお客様限定で Sora Flutter SDK の実装予定機能を有償にて前倒しで実装することです。

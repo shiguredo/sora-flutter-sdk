@@ -28,9 +28,6 @@
 
 - [ADD] Windows CI に SimulcastVideoEncoderFactory の FFI テストを追加する
   - @t-miya
-
-### misc
-
 - [FIX] devtools と e2e_test_app でローカルプラグインが再帰的にコピーされる問題を修正する
   - Flutter 3.50 系の SwiftPM 統合でリポジトリ全体がビルドディレクトリへコピーされないようにする
   - Android のネイティブ依存取得先を実体のパッケージルートに解決する

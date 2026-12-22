@@ -940,8 +940,8 @@ class WebrtcClient {
     _requestedRecordingDevice = null;
 
     // 生成途中で保持していた SimulcastVideoEncoderFactory も解放する。
-    // dispose() はネイティブへ所有権移譲済み (_native == nullptr) でも
-    // `_cleaned` ガードにより二重解放されず、生成前なら何もしない。
+    // dispose() は _native が nullptr の場合は何もしないため、所有権を
+    // 移譲済みでも破棄済みでも二重解放しない。
     final simulcast = _sharedSimulcastVideoEncoderFactory;
     if (simulcast != null) {
       simulcast.dispose();
@@ -2897,12 +2897,21 @@ class WebrtcClient {
         final codecs = <VideoCodecType>[];
         for (var i = 0; i < size; i++) {
           final format = sharedLib.sdpVideoFormatVectorGet(formats, i);
-          final namePtr = sharedLib.sdpVideoFormatGetName(format);
-          if (namePtr == nullptr) {
+          final name = sharedLib.sdpVideoFormatGetName(format);
+          if (name == nullptr) {
             continue;
           }
-          final name = namePtr.cast<Utf8>().toDartString();
-          final codecName = name.trim().toUpperCase();
+          // webrtc_SdpVideoFormat_get_name は std::string へのポインタを返す。
+          // C 文字列は std_string_c_str で取り出す。
+          final nameCStr = sharedLib.stdStringCStr(name);
+          if (nameCStr == nullptr) {
+            continue;
+          }
+          final codecName = nameCStr
+              .cast<Utf8>()
+              .toDartString()
+              .trim()
+              .toUpperCase();
           final codecType = VideoCodecType.fromValue(codecName);
           if (codecType != null && !codecs.contains(codecType)) {
             codecs.add(codecType);

@@ -4,8 +4,7 @@
 - Completed: {YYYY-MM-DD}
 - Branch: feature/update-flutter-to-3-50
 - Polished: 2026-12-16
-- Deps-Open: 0189
-- Deps-Closed: 0192
+- Deps-Closed: 0189, 0192
 
 ## 目的
 
@@ -53,5 +52,5 @@ CI と E2E が利用する Flutter を 3.47.2 (Dart 3.13.2) から 3.50.3 (Dart 
 ## 関連 issue
 
 - 0187: Xcode から直接ビルドできない問題を修正する (open)。本 issue の Flutter 3.50.3 移行で iOS SPM の既定値を確認し、0187 と devtools/README.md のバージョン依存の記述を更新する。
-- 0189: Dart 3.14 で接続時にアプリが終了する問題を修正する (open)。本 issue の Flutter 3.50.3 環境での検証は、この修正を取り込んだ状態で行う。
+- 0189: Dart 3.14 で接続時にアプリが終了する問題を修正する (closed)。Flutter 3.50 系の実機確認は完了している。本 issue では CI / E2E の Flutter バージョン更新後に再発しないことを確認する。
 - 0190: Dart 3.14 で非公開になった API の再導入を CI で検出する (open)。本 issue の完了後、静的検査の必要性を見直す。

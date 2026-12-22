@@ -27,12 +27,13 @@ const _nonAppleSymbols = <String>{
 /// `lib/src/ffi/bindings.dart` から FFI のシンボル名を抽出する。
 ///
 /// `lookupFunction<...>('name')` と `_lookup('name')` のリテラルだけを対象とし、
-/// 変数経由の lookup は対象外とする。
+/// 変数経由の lookup は対象外とする。フォーマッタによる空白や改行の違いは
+/// 吸収する。
 Set<String> _extractBindingSymbols(String source) {
   final symbols = <String>{};
 
   final functionPattern = RegExp(
-    r"lookupFunction<.*?>\('([A-Za-z0-9_]+)'\)",
+    r"lookupFunction<.*?>\s*\(\s*'([A-Za-z0-9_]+)'\s*,?\s*\)",
     dotAll: true,
   );
   for (final match in functionPattern.allMatches(source)) {

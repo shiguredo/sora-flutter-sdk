@@ -4,10 +4,10 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sora_sdk/sora_sdk.dart';
 import 'package:sora_sdk/src/ffi/bindings.dart';
 import 'package:sora_sdk/src/ffi/library_loader.dart';
 import 'package:sora_sdk/src/ffi/webrtc_client.dart';
-import 'package:sora_sdk/src/sora_media_devices.dart';
 import 'package:sora_sdk/src/sora_method_channels.dart';
 
 import 'support/ffi_test_environment.dart';
@@ -566,6 +566,17 @@ void main() {
       // -2 で、Windows の CoreAudio ADM では eConsole の既定デバイスへ
       // 変換される。値が変わった場合は補正の前提を見直すこと。
       expect(WebrtcConstants(dylib).kWindowsDefaultDevice, -2);
+    });
+  }, skip: ffiTestEnvironment.skipReason);
+
+  group('supportedVideoCodecTypes', () {
+    test('公開 API が対応コーデックを重複なく返す', () {
+      // `Sora.supportedVideoCodecTypes` は `webrtc_SdpVideoFormat_get_name` の
+      // 戻り値を std::string として扱う。VP8 が返ることを確認し、名前取得の
+      // 退行を検出する。
+      final codecs = Sora.supportedVideoCodecTypes;
+      expect(codecs.toSet().length, codecs.length, reason: '対応コーデックが重複しないこと');
+      expect(codecs, contains(VideoCodecType.vp8), reason: 'VP8 が含まれること');
     });
   }, skip: ffiTestEnvironment.skipReason);
 }

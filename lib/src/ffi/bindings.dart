@@ -3130,6 +3130,9 @@ class LibWebrtcC {
   // --- SimulcastVideoEncoderFactory ---
   // inner の VideoEncoderFactory を所有する、simulcast 対応の
   // VideoEncoderFactory を生成する。
+  // 成功時は inner の所有権を生成した factory へ移し、その factory の破棄時に
+  // inner も破棄される。inner が NULL の場合や生成に失敗した場合は NULL を
+  // 返し、inner は解放しない。失敗時は呼び出し側が inner を破棄する。
 
   late final soraSimulcastVideoEncoderFactoryCreate = _bridgeLib
       .lookupFunction<

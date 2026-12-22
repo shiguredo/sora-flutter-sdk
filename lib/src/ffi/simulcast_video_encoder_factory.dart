@@ -15,6 +15,10 @@ import 'bindings.dart';
 /// Dart の `NativeCallable.isolateGroupBound` は Dart 3.14 では
 /// `--experimental-shared-data` を渡さないと実行時に abort するため、
 /// Dart 側に `NativeCallable` を置きません。
+///
+/// この factory から生成した encoder は初期化時に inner factory を参照する
+/// ため、生成した encoder がすべて破棄されるまで、この factory を破棄しては
+/// なりません。
 class SimulcastVideoEncoderFactory {
   // テスト専用フック。true の間は生成を失敗させ、所有権の後始末を検証する。
   // 通常実行では常に false のまま。

@@ -83,7 +83,7 @@ __attribute__((visibility("default"))) void sora_video_frame_unique_delete(
 // --experimental-shared-data を渡さないと実行時に abort する。
 // WebRTC スレッドから同期的に戻り値を返す必要がある callback を
 // Dart 側に置かず、C ブリッジ内で SimulcastEncoderAdapter を挟む。
-// callback 構造体は全 factory で共有する定数として保持する。
+// callback 構造体は静的記憶域に置き、factory ごとに値をコピーして保持する。
 // user_data には inner factory の unique ハンドルをそのまま渡す。
 static struct webrtc_SdpVideoFormat_vector*
 sora_simulcast_video_encoder_factory_get_supported_formats(void* user_data) {
@@ -146,20 +146,24 @@ static void sora_simulcast_video_encoder_factory_on_destroy(void* user_data) {
   if (user_data == NULL) {
     return;
   }
+  // 外側 factory の破棄時に inner factory も破棄する。
   webrtc_VideoEncoderFactory_unique_delete(
       (struct webrtc_VideoEncoderFactory_unique*)user_data);
 }
 
 static const struct webrtc_VideoEncoderFactory_cbs
     sora_simulcast_video_encoder_factory_cbs = {
-        sora_simulcast_video_encoder_factory_get_supported_formats,
-        sora_simulcast_video_encoder_factory_create_encoder,
-        sora_simulcast_video_encoder_factory_on_destroy,
+        .GetSupportedFormats =
+            sora_simulcast_video_encoder_factory_get_supported_formats,
+        .Create = sora_simulcast_video_encoder_factory_create_encoder,
+        .OnDestroy = sora_simulcast_video_encoder_factory_on_destroy,
 };
 
 // inner の VideoEncoderFactory を所有する、simulcast 対応の
 // VideoEncoderFactory を生成する。失敗時は inner を解放せず、
-// 呼び出し側が破棄する。
+// 呼び出し側が破棄する。生成した encoder は初期化時に inner factory を
+// 参照するため、encoder がすべて破棄されるまでこの factory を破棄しては
+// ならない。
 __attribute__((visibility("default"))) struct webrtc_VideoEncoderFactory_unique*
 sora_simulcast_video_encoder_factory_create(
     struct webrtc_VideoEncoderFactory_unique* inner) {
